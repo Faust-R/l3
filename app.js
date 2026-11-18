@@ -142,7 +142,8 @@ function status(t){$('status').textContent=t;}
 function aiStatus(t){$('aiStatus').textContent=t;if(!guest)send({type:'ai-status',text:t});}
 function send(m){if(channel?.open)channel.send(m);}
 function randomHex(n){return [...crypto.getRandomValues(new Uint8Array(n))].map(v=>v.toString(16).padStart(2,'0')).join('');}
-function prefs(){return {language:$('language').value,consent:$('consent').checked};}
+// Captions start automatically in a video call: speaking in the call means agreeing to voice processing (see the privacy note).
+function prefs(){return {language:$('language').value,consent:true};}
 function validPrefs(m){return !!m&&languages.has(m.language)&&typeof m.consent==='boolean';}
 let joinAttempt=0;
 let dataRetryTimer=null,signalRetryTimer=null,hostConnectionTimer=null;
@@ -240,7 +241,7 @@ function showCaption(text,original='',id='legacy'){if(typeof text!=='string')ret
 
 async function prepareAudio(){if(!hostAudio)hostAudio=new AudioContext();await hostAudio.resume();}
 function renderRole(){
- $('invite').hidden=guest;$('join').hidden=!guest;$('translate').hidden=guest;$('stopAI').hidden=guest;
+ $('invite').hidden=guest;$('join').hidden=!guest;$('stopAI').hidden=guest;
  if(guest){$('join').textContent='Chấp nhận lời mời';status('Нажмите «Принять приглашение», чтобы открыть чат. Видео включается кнопкой камеры.');}
  else status('Нажмите «Пригласить» и отправьте ссылку собеседнику.');
 }
@@ -395,7 +396,7 @@ async function openVideo(){
  // iOS allows an AudioContext only during the tap; create it before waiting for the camera prompt.
  if(!guest)prepareAudio().catch(()=>{});
  try{await media();}catch(e){videoStatus(e?.name==='NotAllowedError'?'Разрешите доступ к камере и микрофону в настройках браузера.':'Не удалось включить камеру.');updateVideoUI();return;}
- videoOpen=true;videoRetries=0;
+ videoOpen=true;videoRetries=0;translationEnabled=true;
  if(authorized){send({type:'video-ready'});videoStatus(peerVideo?'Подключаем видео…':'Ждём, когда собеседник включит камеру…');startVideoCall();}
  else videoStatus('Видео начнётся после подключения собеседника.');
  updateVideoUI();
@@ -480,20 +481,20 @@ $('mic').onclick=()=>{const t=local?.getAudioTracks()[0];if(t){t.enabled=!t.enab
 $('cam').onclick=()=>{const t=local?.getVideoTracks()[0];if(t){t.enabled=!t.enabled;$('cam').textContent='Видео: '+(t.enabled?'вкл.':'выкл.');}};
 $('remote').onclick=()=>$('remote').play().catch(()=>{});
 function updatePrefs(){send({type:'prefs',...prefs()});if(!guest)restartAI();}
-$('consent').onchange=updatePrefs;$('language').onchange=()=>{if(guest)$('join').textContent=({vi:'Chấp nhận lời mời',en:'Accept invitation',ru:'Принять приглашение'})[$('language').value]||'Accept invitation';updatePrefs();};
-function stopSessions(clear=false){aiEpoch++;const old=sessions;sessions=[];old.forEach(s=>s.close());if(clear){clearCaption();send({type:'clear'});}$('stopAI').disabled=true;}
+$('language').onchange=()=>{if(guest)$('join').textContent=({vi:'Chấp nhận lời mời',en:'Accept invitation',ru:'Принять приглашение'})[$('language').value]||'Accept invitation';updatePrefs();};
+function stopSessions(clear=false){aiEpoch++;const old=sessions;sessions=[];old.forEach(s=>s.close());if(clear){clearCaption();send({type:'clear'});}updateCaptionToggle();}
 function end(message='Разговор завершён.'){
  epoch++;videoOpen=peerVideo=false;videoRetries=0;clearConnectionTimers();dataAttempt=0;window.linguaKeyManager?.clearSession?.();window.linguaKeyChecks?.clear();window.linguaChat?.clear();clearTimeout(invitationTimer);clearTimeout(callTimer);clearTimeout(recoveryTimer);send({type:'end'});authorized=connected=false;stopSessions(true);hostAudio?.close().catch(()=>{});hostAudio=null;const c=call,p=peer,d=channel;call=peer=channel=null;c?.close();d?.close();pendingConnections.forEach(c=>c.close());pendingConnections.clear();p?.destroy();local?.getTracks().forEach(t=>t.stop());remote?.getTracks().forEach(t=>t.stop());local=remote=null;secret=expectedGuest=null;peerPrefs={consent:false,language:'en'};
- $('local').srcObject=$('remote').srcObject=null;$('inviteLink').value='';$('linkBox').hidden=true;$('waiting').hidden=false;$('consent').checked=false;$('mic').textContent='Микрофон: вкл.';$('cam').textContent='Видео: вкл.';$('connection').textContent='○ Видео не подключено';$('aiStatus').textContent='Перевод выключен';$('invite').disabled=$('join').disabled=false;videoStatus('');showVideoWindow(false);status(message);
+ $('local').srcObject=$('remote').srcObject=null;$('inviteLink').value='';$('linkBox').hidden=true;$('waiting').hidden=false;$('mic').textContent='Микрофон: вкл.';$('cam').textContent='Видео: вкл.';$('connection').textContent='○ Видео не подключено';$('aiStatus').textContent='Перевод выключен';$('invite').disabled=$('join').disabled=false;videoStatus('');showVideoWindow(false);status(message);
 }
 $('hangup').onclick=()=>{if(!guest&&authorized)resetHostRoom('Вы завершили разговор.');else end();};window.addEventListener('pagehide',()=>end());
 async function startStream(stream,target,toGuest,generation){
  let source=null,node=null,provider=null,gate=null,closed=false;
  const entry={close(){if(closed)return;closed=true;provider?.close();gate?.clear();if(node){node.port.onmessage=null;node.disconnect();}source?.disconnect();}};sessions.push(entry);
- const failure=code=>{if(closed||generation!==aiEpoch)return;stopSessions();translationEnabled=false;aiStatus(code==='quota'?'Лимит Gemini исчерпан. Проверьте квоту и оплату.':code==='slow'?'Перевод не успевает за разговором. Проверьте сеть и включите перевод заново.':'Перевод остановлен. Проверьте ключ и доступ к выбранным моделям, затем включите перевод заново.');};
+ const failure=code=>{if(closed||generation!==aiEpoch)return;stopSessions();translationEnabled=false;aiStatus(code==='access'?'Неверный код доступа к ключам на сервере.':code==='not-configured'?'На сервере нет ключа Gemini.':code==='quota'?'Лимит Gemini исчерпан. Проверьте квоту и оплату.':code==='slow'?'Перевод не успевает за разговором. Проверьте сеть и включите перевод заново.':'Перевод остановлен. Проверьте ключ и доступ к выбранным моделям, затем включите перевод заново.');};
  try{
  const audio=hostAudio;if(!audio||audio.state!=='running')throw Error();await audio.audioWorklet.addModule('./pcm.js');if(closed||generation!==aiEpoch)return;
- provider=TranslationProviders.create($('provider').value||'gemini-live',{key:$('credential').value.trim(),target,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · один ключ организатора');},onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+turn;if(toGuest)send({type:'caption',text,original,id});else showCaption(text,original,id);},onError:failure,onEnding(){aiStatus('Gemini скоро закроет сессию. Организатор сможет включить перевод повторно.');}});
+ provider=TranslationProviders.create($('provider').value||'gemini-live',{key:ServerAI.resolve($('credential').value,'gemini'),target,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · один ключ организатора');},onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+turn;if(toGuest)send({type:'caption',text,original,id});else showCaption(text,original,id);},onError:failure,onEnding(){aiStatus('Gemini скоро закроет сессию. Организатор сможет включить перевод повторно.');}});
  gate=new SilenceGate({enabled:$('vad').checked,threshold:Number($('vadLevel').value)||.004,onAudio:buffer=>provider.audio(buffer),onEnd:()=>provider.endAudio()});
  source=audio.createMediaStreamSource(stream);node=new AudioWorkletNode(audio,'pcm');source.connect(node);node.connect(audio.destination);
  node.port.onmessage=e=>{if(!closed&&provider.ready&&generation===aiEpoch)gate.push(e.data);};provider.connect();
@@ -501,12 +502,13 @@ async function startStream(stream,target,toGuest,generation){
 }
 async function restartAI(){
  if(guest)return;stopSessions();if(!translationEnabled||!connected)return;
- if(!$('credential').value.trim()){aiStatus('Организатору нужно ввести Gemini API-ключ.');return;}
- const generation=aiEpoch;const jobs=[];if(peerPrefs.consent)jobs.push({stream:remote,language:$('language').value,toGuest:false});if($('consent').checked)jobs.push({stream:local,language:peerPrefs.language,toGuest:true});
- if(!jobs.length){aiStatus('Для перевода каждый участник должен разрешить обработку своего голоса.');return;}
- $('stopAI').disabled=false;aiStatus('Подключаем перевод '+jobs.length+' направлений…');await Promise.all(jobs.map(j=>startStream(j.stream,j.language,j.toGuest,generation)));
+ if(!ServerAI.resolve($('credential').value,'gemini')){aiStatus('Организатору нужен ключ Gemini: на сервере или в настройках.');return;}
+ const generation=aiEpoch;const jobs=[{stream:remote,language:$('language').value,toGuest:false},{stream:local,language:peerPrefs.language,toGuest:true}].filter(j=>j.stream);
+ if(!jobs.length)return;
+ aiStatus('Подключаем перевод '+jobs.length+' направлений…');await Promise.all(jobs.map(j=>startStream(j.stream,j.language,j.toGuest,generation)));
 }
-action('translate',async()=>{if(!connected){aiStatus('Субтитры доступны во время видеозвонка.');return;}await prepareAudio();translationEnabled=true;await restartAI();});
-$('stopAI').onclick=()=>{translationEnabled=false;stopSessions();aiStatus('Организатор остановил перевод. Видеозвонок продолжается.');};
+// The organiser can switch captions off and back on; they are on by default for every new video call.
+function updateCaptionToggle(){const b=$('stopAI');b.textContent=translationEnabled?'Выключить субтитры':'Включить субтитры';b.disabled=!connected;}
+$('stopAI').onclick=async()=>{if(translationEnabled){translationEnabled=false;stopSessions(true);aiStatus('Организатор выключил субтитры. Видеозвонок продолжается.');}else{await prepareAudio().catch(()=>{});translationEnabled=true;await restartAI();}updateCaptionToggle();};
 
 for(const id of ['provider','vad','vadLevel'])$(id).onchange=()=>{if(!guest)restartAI();};

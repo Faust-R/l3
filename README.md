@@ -49,3 +49,18 @@ Connection revision: retain persistent room link; retry guest DataConnection up 
 - Keys are no longer wiped when a conversation ends (they are re-filled from Passwords anyway).
 - New protocol messages on the data channel: `video-ready`, `video-end` (replace `ready`).
 - Tested in two Chromium instances (iPhone-sized viewport) with a local PeerJS server: chat-only connect, video invite/accept, minimise during a call, video off with chat continuing, video on again, hang-up and rejoin, debug toggle, key form submit without network requests. The Safari save prompt for keys could not be tested here.
+
+
+## AI keys on the server (2026-11-06)
+- Vercel environment variables: `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` (each optional) and `LINGUA_ACCESS_CODE` (required for the AI routes). Redeploy after adding them.
+- `middleware.js` adds `/api/ai/status`, `/api/ai/gemini-token`, `/api/ai/gemini-text`, `/api/ai/deepseek`. They only translate (model and instructions fixed on the server, text ≤ 8000 characters, target must be a language code), so the keys cannot be used as a general proxy. Without a valid `x-lingua-access` header they answer 401; without `LINGUA_ACCESS_CODE` they refuse (503).
+- Captions (Gemini Live) still run over a WebSocket directly from the browser to Google, but with a one-use ephemeral token (`/v1beta/auth_tokens`, valid 30 min, must be opened within 1 min) on the `BidiGenerateContentConstrained?access_token=` endpoint. Ephemeral tokens are a Preview feature of the Gemini API.
+- Settings → «Ключи на сервере»: the organiser enters the access code once; it is remembered in this browser (localStorage) and can be saved in Passwords. «Забыть» removes it. Keys typed in the fields below take priority over server keys.
+- Tested: middleware with mocked Google/DeepSeek (access code, status, token, both translators, validation, cross-site refusal); browser end-to-end with mocked providers: wrong/right code, remembered after reload, caption check via ephemeral token, chat via server DeepSeek and Gemini, no keys in browser requests. Not yet tested against the real Google/DeepSeek APIs.
+
+
+## Automatic captions (2026-11-18)
+- Captions start automatically in both directions as soon as the video call connects: no consent checkbox, no «Включить субтитры» button. The privacy note states that during a video call both voices are sent to Google for captions.
+- The organiser has one toggle in the video window: «Выключить субтитры» / «Включить субтитры». Every new video call starts with captions on.
+- `prefs.consent` is always `true` (kept in the protocol for compatibility).
+- Tested in two Chromium instances with a mocked Gemini Live endpoint and server keys: two caption sessions start without any clicks, toggle off/on, restart after the video is turned off and on again.

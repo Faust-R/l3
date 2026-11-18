@@ -15,6 +15,10 @@
 
 <details class="panel settings" id="settingsPanel"><summary>⚙ Настройки</summary>
  <div class="host-only" id="apiPanel">
+ <div class="setting-block" id="serverKeys"><div class="setting-head"><label for="accessCode">Ключи на сервере</label></div>
+  <form class="key-form" id="accessForm" method="post" action="about:blank" target="keySink"><input class="key-user" type="text" name="username" autocomplete="username" value="Lingua доступ" tabindex="-1" aria-hidden="true"><input type="password" id="accessCode" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Код доступа" aria-label="Код доступа к ключам на сервере"><button id="forgetAccess" type="button">Забыть</button><button id="saveAccess" type="submit">Сохранить</button></form>
+  <span class="key-status" id="serverKeyStatus" role="status"></span>
+  <p class="hint key-hint">Код задаётся в Vercel (LINGUA_ACCESS_CODE) и запоминается на этом устройстве. Когда ключи есть на сервере, поля ниже можно оставить пустыми; ключ, введённый вручную, важнее серверного.</p></div>
   <div class="setting-block"><div class="setting-head"><label for="provider">Титры</label><div id="translationSettings"><select id="provider" aria-label="Модель титров"><option value="gemini-live">Gemini Live Translate</option><option value="gemini-text">Gemini Transcribe + Flash Lite</option></select></div></div>
    <form class="key-form" id="hostKey" data-check="voice" method="post" action="about:blank" target="keySink"><input class="key-user" type="text" name="username" autocomplete="username" value="Gemini API" tabindex="-1" aria-hidden="true"><input type="password" id="credential" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Gemini API key" aria-label="Ключ Gemini для титров"><a class="get-key" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Получить ключ</a><button id="checkVoice" type="submit">Проверить</button></form>
    <span class="key-status" id="voiceKeyStatus" role="status"></span></div>
@@ -29,14 +33,14 @@
  <label class="check debug-toggle"><input id="debugToggle" type="checkbox">Показывать диагностику соединения</label>
 </details>
 <iframe name="keySink" id="keySink" src="about:blank" title="" tabindex="-1" hidden></iframe>
-<footer><details><summary>Конфиденциальность</summary><p>Чат и титры хранятся только в памяти текущей сессии и очищаются при завершении. Ключи вводит только организатор; сайт их не сохраняет, их можно хранить в приложении «Пароли». Для перевода текст отправляется выбранному провайдеру, голос — Google с вашего согласия. Для соединения используются PeerJS, STUN Google и TURN Cloudflare.</p></details></footer>
+<footer><details><summary>Конфиденциальность</summary><p>Чат и титры хранятся только в памяти текущей сессии и очищаются при завершении. Ключи хранятся на сервере организатора или в приложении «Пароли». Для перевода текст отправляется выбранному провайдеру; во время видеозвонка голос обоих участников отправляется Google для субтитров. Для соединения используются PeerJS, STUN Google и TURN Cloudflare.</p></details></footer>
 </main>
 
 <section class="video-window" id="callWindow" aria-label="Видеозвонок" inert>
  <div class="stage"><video id="remote" autoplay playsinline></video><div id="waiting"><div class="orbit">◈</div><h2>Место для вашего собеседника</h2><p>Видео начнётся, когда собеседник тоже включит камеру.</p></div><div class="stage-top"><span id="connection">○ Видео не подключено</span></div><div class="self" id="selfPreview" tabindex="0" aria-label="Переместить камеру"><video id="local" autoplay muted playsinline></video><span>Вы</span></div><div class="captions" aria-live="polite"><div class="caption-row" id="captionOldest" hidden><small id="originalOldest"></small><div id="subtitleOldest"></div></div><div class="caption-row" id="captionPrevious" hidden><small id="originalPrevious"></small><div id="subtitlePrevious"></div></div><small id="original"></small><div id="subtitle">Здесь появится перевод речи собеседника</div></div></div>
  <div class="video-panel">
   <p id="videoStatus" role="status" aria-live="polite"></p>
-  <div class="ai-row"><label class="check"><input id="consent" type="checkbox">Разрешаю перевод голоса через Google</label><button id="translate" class="primary host-only">Включить субтитры</button><button id="stopAI" class="host-only" disabled>Остановить перевод</button><span id="aiStatus" role="status">Перевод выключен</span></div>
+  <div class="ai-row"><button id="stopAI" class="host-only" disabled>Выключить субтитры</button><span id="aiStatus" role="status">Перевод выключен</span></div>
   <div class="controls"><button id="mic" disabled>Микрофон: вкл.</button><button id="cam" disabled>Видео: вкл.</button><button id="videoChat">Чат<span class="unread-dot" aria-hidden="true"></span></button><button id="videoEnd" class="danger">Выключить видео</button></div>
  </div>
 </section>

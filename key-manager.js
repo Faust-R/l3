@@ -7,13 +7,27 @@
 // while nothing is sent over the network.
 (()=>{
  const site=$('keySite');if(site)site.textContent=location.host||'—';
- for(const form of document.querySelectorAll('.key-form')){
+ for(const form of document.querySelectorAll('.key-form[data-check]')){
   form.addEventListener('submit',e=>{
    const input=form.querySelector('input[type=password]');
    const value=input.value.trim();if(value!==input.value)input.value=value;
    window.linguaKeyChecks?.run(form.dataset.check);
    if(!value)e.preventDefault();
   });
+ }
+ // Access code for the keys stored on the server (Vercel). Remembered on this device; the keys themselves never reach it.
+ const access=$('accessForm'),out=$('serverKeyStatus');
+ if(access&&!guest){
+  const messages={'no-code':'Введите код доступа, чтобы использовать ключи с сервера.',access:'Неверный код доступа.','access-not-configured':'На сервере не задан LINGUA_ACCESS_CODE.',offline:'Сервер недоступен.'};
+  const show=s=>{
+   if(s.state==='ok'){out.dataset.state=s.gemini||s.deepseek?'ok':'error';out.textContent=s.gemini||s.deepseek?`На сервере: Gemini ${s.gemini?'✓':'—'} · DeepSeek ${s.deepseek?'✓':'—'}`:'Код верный, но на сервере нет ключей GEMINI_API_KEY / DEEPSEEK_API_KEY.';return;}
+   out.dataset.state=s.state==='no-code'?'':'error';out.textContent=messages[s.state]||('Ошибка сервера: '+s.state);
+  };
+  const refresh=async()=>{out.textContent='Проверяем…';out.dataset.state='pending';show(await ServerAI.refresh());};
+  $('accessCode').value=ServerAI.code();
+  access.addEventListener('submit',e=>{const value=$('accessCode').value.trim();$('accessCode').value=value;if(!value)e.preventDefault();ServerAI.setCode(value);refresh();});
+  $('forgetAccess').onclick=()=>{ServerAI.setCode('');$('accessCode').value='';refresh();};
+  refresh();
  }
  window.linguaKeyManager={clearSession(){}};
 })();
