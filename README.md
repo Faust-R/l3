@@ -64,3 +64,10 @@ Connection revision: retain persistent room link; retry guest DataConnection up 
 - The organiser has one toggle in the video window: «Выключить субтитры» / «Включить субтитры». Every new video call starts with captions on.
 - `prefs.consent` is always `true` (kept in the protocol for compatibility).
 - Tested in two Chromium instances with a mocked Gemini Live endpoint and server keys: two caption sessions start without any clicks, toggle off/on, restart after the video is turned off and on again.
+
+
+## Small video tiles in the chat (2026-11-19)
+- The main video window is unchanged (full screen, captions, microphone/video, «Чат», «Выключить видео», captions toggle), opened with the camera button next to the translation language.
+- New: a small camera button in the chat heading. It turns the video on/off and shows two small tiles (partner, you) at the top of the chat — no captions there; sound plays through the main video element, the tiles are muted. Tapping the tiles opens the main video window; «Чат» there returns to the chat with tiles. While the tiles are shown the chat fills the visible screen (follows `visualViewport`), so the input stays above the iPhone keyboard.
+- Kept from the previous version: guest auto-rejoin (up to 5 times, chat history kept on both sides), the «Код PeerJS: …» message clears after the server connection is restored.
+- Tested in two Chromium instances (iPhone-sized): video from the chat button with tiles on both sides, automatic captions running, tile → main window → «Чат», video off via the chat button, the classic main-window path, automatic rejoin.

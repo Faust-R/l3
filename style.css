@@ -153,3 +153,30 @@ body.video-open{overflow:hidden}
  .captions div{font-size:clamp(18px,2.2vw,28px)}
  .captions small{font-size:clamp(14px,1.5vw,20px)}
 }
+
+/* Small video tiles at the top of the chat (no captions). Tap opens the main video window. */
+.chat-heading{gap:10px}
+.chat-camera{margin-left:auto;width:36px;height:36px;padding:0;flex:none;display:grid;place-items:center;border-radius:10px;background:#24493d;border-color:#24493d;color:#fff}
+.chat-camera:hover{background:#2f5b4c}
+.chat-camera.active{background:#c63a3a;border-color:#c63a3a}
+.chat-camera.ringing{background:#16a34a;border-color:#16a34a;animation:lingua-incoming 1.5s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.chat-camera.ringing{animation:none!important}}
+.chat-video{display:flex;gap:6px;height:clamp(96px,calc(var(--vvh,100dvh)*.2),170px);margin:0 0 8px;cursor:pointer}
+.mini-tile{position:relative;flex:1.6;min-width:0;overflow:hidden;border-radius:10px;background:#102b25}
+.mini-tile.mini-self{flex:1}
+.mini-tile video{width:100%;height:100%;object-fit:cover;display:block}
+.mini-self video{transform:scaleX(-1)}
+#miniWaiting{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:0 8px;font-size:11px;color:#a9bdb0}
+
+/* While the video is on (and the main window is not open) the chat fills the visible screen;
+   it follows visualViewport, so the input stays above the iPhone keyboard and the tiles stay visible. */
+body.call-mode{overflow:hidden}
+body.call-mode .text-chat{position:fixed;left:0;right:0;top:var(--vvtop,0px);height:var(--vvh,100dvh);z-index:900;margin:0;border:0;border-radius:0;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:#f3f5ef;display:flex;flex-direction:column}
+body.call-mode .chat-heading{min-height:38px;padding-left:0;margin-bottom:6px}
+body.call-mode .chat-heading h2{font-size:14px}
+body.call-mode .fullscreen-button,body.call-mode #chatPrivacy,body.call-mode #chatForm label,body.call-mode #chatStatus{display:none}
+body.call-mode #chatMessages{flex:1;height:auto;min-height:50px;background:#e9eee2;padding:8px;gap:8px}
+body.call-mode #chatForm{display:flex;gap:8px;align-items:flex-end;margin-top:8px}
+body.call-mode #chatInput{flex:1;min-height:44px;max-height:96px}
+body.call-mode #chatSend{width:auto;margin:0;min-height:44px}
+@media(min-width:760px){body.call-mode .text-chat{max-width:880px;margin:0 auto}}

@@ -281,6 +281,7 @@ function createPeer(id){return new Promise((resolve,reject)=>{
   end(message);
  },18000);
  p.on('open',()=>{
+  $('connectionError').textContent='';
   debug('peer:open');updateDiagnostics({peer:'connected'});
   ready=true;clearTimeout(timer);clearTimeout(signalRetryTimer);signalRetryTimer=null;signalAttempts=0;
   if(peer!==p){p.destroy();return;}
@@ -351,13 +352,13 @@ function bindChannel(c){debug('data:authorized');channel=c;c.on('data',m=>{if(ch
  if(guest&&m.type==='ai-status'&&typeof m.text==='string')$('aiStatus').textContent=m.text.slice(0,180);
  if(m.type==='clear')clearCaption();
  if(m.type==='end')dropPeer('Собеседник завершил разговор.');
- });c.on('close',()=>{if(channel===c)dropPeer('Соединение с собеседником закрыто.');});c.on('error',()=>{if(channel===c)dropPeer('Ошибка канала связи. Подключитесь заново.');});}
+ });c.on('close',()=>{if(channel===c)dropPeer('Соединение с собеседником закрыто.',true);});c.on('error',()=>{if(channel===c)dropPeer('Ошибка канала связи. Подключитесь заново.',true);});}
 // ---- Chat session and video call are separate: the data channel carries the chat; video is an optional call on top. ----
 let videoOpen=false,peerVideo=false,videoRetries=0;
 function videoStatus(t){$('videoStatus').textContent=t;}
 function sessionOnline(){
  status(guest?'Вы на связи в чате. Для видеозвонка нажмите кнопку камеры.':'Собеседник подключился к чату. Для видеозвонка нажмите кнопку камеры.');
- window.linguaChat?.connected();if(videoOpen)send({type:'video-ready'});updateVideoUI();
+ autoRejoins=0;window.linguaChat?.connected();if(videoOpen)send({type:'video-ready'});updateVideoUI();
 }
 function updateVideoUI(){
  const win=$('callWindow'),shown=win.classList.contains('open');
@@ -368,7 +369,18 @@ function updateVideoUI(){
  $('invite').hidden=guest||authorized;$('join').hidden=!guest||authorized;
  $('mic').disabled=$('cam').disabled=!local;
  if(!shown)$('videoChat').classList.remove('unread');
+ // Small tiles at the top of the chat mirror the same call (muted: the sound plays in the main video window).
+ const cc=$('chatCamera');cc.classList.toggle('active',videoOpen);cc.classList.toggle('ringing',peerVideo&&!videoOpen&&authorized);cc.setAttribute('aria-pressed',String(videoOpen));
+ cc.title=videoOpen?'Выключить видео':'Включить видео';
+ if($('miniRemote').srcObject!==remote)$('miniRemote').srcObject=remote||null;
+ if($('miniLocal').srcObject!==local)$('miniLocal').srcObject=local||null;
+ $('miniWaiting').hidden=!!remote;
+ $('chatVideo').hidden=!videoOpen;
+ // While the tiles are shown the chat fills the visible screen, so the input stays above the iPhone keyboard.
+ document.body.classList.toggle('call-mode',videoOpen&&!shown);syncViewport();
 }
+function syncViewport(){const v=window.visualViewport,root=document.documentElement.style;root.setProperty('--vvh',(v?v.height:innerHeight)+'px');root.setProperty('--vvtop',(v?v.offsetTop:0)+'px');}
+window.visualViewport?.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('scroll',syncViewport);addEventListener('resize',syncViewport);
 function showVideoWindow(show){
  const win=$('callWindow');win.classList.toggle('open',show);if(show)win.removeAttribute('inert');else win.setAttribute('inert','');
  document.body.classList.toggle('video-open',show);if(show)$('videoChat').classList.remove('unread');updateVideoUI();
@@ -385,17 +397,17 @@ function videoDropped(message){
  const c=call;call=null;connected=false;try{c?.close();}catch{}
  stopSessions(true);
  remote?.getTracks().forEach(t=>t.stop());remote=null;$('remote').srcObject=null;$('waiting').hidden=false;
- $('connection').textContent='○ Видео не подключено';videoStatus(message);updateVideoUI();
+ $('connection').textContent='○ Видео не подключено';$('aiStatus').textContent='Перевод выключен';videoStatus(message);updateVideoUI();
  // Both sides still want video: the host retries a limited number of times.
  if(!guest&&videoOpen&&peerVideo&&authorized&&videoRetries<2){videoRetries++;setTimeout(startVideoCall,3000);}
 }
-async function openVideo(){
- showVideoWindow(true);
+async function openVideo(showWindow=true){
+ if(showWindow)showVideoWindow(true);
  if(videoOpen)return;
  videoStatus('Включаем камеру…');
  // iOS allows an AudioContext only during the tap; create it before waiting for the camera prompt.
  if(!guest)prepareAudio().catch(()=>{});
- try{await media();}catch(e){videoStatus(e?.name==='NotAllowedError'?'Разрешите доступ к камере и микрофону в настройках браузера.':'Не удалось включить камеру.');updateVideoUI();return;}
+ try{await media();}catch(e){const m=e?.name==='NotAllowedError'?'Разрешите доступ к камере и микрофону в настройках браузера.':'Не удалось включить камеру.';videoStatus(m);status(m);updateVideoUI();return;}
  videoOpen=true;videoRetries=0;translationEnabled=true;
  if(authorized){send({type:'video-ready'});videoStatus(peerVideo?'Подключаем видео…':'Ждём, когда собеседник включит камеру…');startVideoCall();}
  else videoStatus('Видео начнётся после подключения собеседника.');
@@ -413,6 +425,9 @@ function closeVideo(message='Видео выключено. Чат продол�
  showVideoWindow(false);status(message);updateVideoUI();
 }
 $('camera').onclick=()=>openVideo();
+// Chat camera button: turns the video on (small tiles in the chat) or off. Tapping a tile opens the main video window.
+$('chatCamera').onclick=()=>{if(videoOpen)closeVideo();else openVideo(false);};
+$('chatVideo').onclick=()=>showVideoWindow(true);
 $('acceptVideo').onclick=()=>openVideo();
 $('videoChat').onclick=()=>{showVideoWindow(false);if(videoOpen)status('Видеозвонок продолжается. Нажмите кнопку камеры, чтобы вернуться к видео.');};
 $('videoEnd').onclick=()=>closeVideo();
@@ -423,13 +438,23 @@ setDebug(RELAY_ONLY||(()=>{try{return localStorage.getItem('lingua.debug')==='1'
 $('debugToggle').onchange=()=>setDebug($('debugToggle').checked);
 // Guest: a failure ends the session. Host: drop only the guest and keep the PeerJS registration,
 // camera and keys, so the permanent link keeps working without pressing «Пригласить» again.
-function dropPeer(message){if(guest||!peer){end(message);return;}resetHostRoom(message);}
-function resetHostRoom(message){
+// Guest: after an unexpected break (e.g. iOS suspended Safari) rejoin automatically with the same link, a few times.
+const MAX_AUTO_REJOIN=5;let autoRejoins=0,rejoinTimer=null;
+function dropPeer(message,recoverable=false){
+ if(!guest&&peer){resetHostRoom(message,recoverable);return;}
+ if(guest&&recoverable&&autoRejoins<MAX_AUTO_REJOIN){
+  autoRejoins++;end('Связь с собеседником прервалась. Переподключаемся…',true);debug('guest:auto-rejoin',String(autoRejoins));
+  rejoinTimer=setTimeout(()=>{rejoinTimer=null;if(!peer&&!authorized)$('join').click();},1500*autoRejoins);
+  return;
+ }
+ end(message);
+}
+function resetHostRoom(message,keepChat=false){
  debug('host:room-reset');
  send({type:'end'});
  clearTimeout(callTimer);clearTimeout(recoveryTimer);
  const c=call,d=channel;call=channel=null;authorized=connected=false;expectedGuest=null;peerVideo=false;videoRetries=0;
- stopSessions(true);window.linguaChat?.clear();
+ stopSessions(true);if(keepChat)window.linguaChat?.pause();else window.linguaChat?.clear();
  try{c?.close();}catch{}try{d?.close();}catch{}
  pendingConnections.forEach(x=>{try{x.close();}catch{}});pendingConnections.clear();
  remote?.getTracks().forEach(t=>t.stop());remote=null;$('remote').srcObject=null;$('waiting').hidden=false;
@@ -483,11 +508,11 @@ $('remote').onclick=()=>$('remote').play().catch(()=>{});
 function updatePrefs(){send({type:'prefs',...prefs()});if(!guest)restartAI();}
 $('language').onchange=()=>{if(guest)$('join').textContent=({vi:'Chấp nhận lời mời',en:'Accept invitation',ru:'Принять приглашение'})[$('language').value]||'Accept invitation';updatePrefs();};
 function stopSessions(clear=false){aiEpoch++;const old=sessions;sessions=[];old.forEach(s=>s.close());if(clear){clearCaption();send({type:'clear'});}updateCaptionToggle();}
-function end(message='Разговор завершён.'){
- epoch++;videoOpen=peerVideo=false;videoRetries=0;clearConnectionTimers();dataAttempt=0;window.linguaKeyManager?.clearSession?.();window.linguaKeyChecks?.clear();window.linguaChat?.clear();clearTimeout(invitationTimer);clearTimeout(callTimer);clearTimeout(recoveryTimer);send({type:'end'});authorized=connected=false;stopSessions(true);hostAudio?.close().catch(()=>{});hostAudio=null;const c=call,p=peer,d=channel;call=peer=channel=null;c?.close();d?.close();pendingConnections.forEach(c=>c.close());pendingConnections.clear();p?.destroy();local?.getTracks().forEach(t=>t.stop());remote?.getTracks().forEach(t=>t.stop());local=remote=null;secret=expectedGuest=null;peerPrefs={consent:false,language:'en'};
+function end(message='Разговор завершён.',keepChat=false){
+ epoch++;clearTimeout(rejoinTimer);rejoinTimer=null;videoOpen=peerVideo=false;videoRetries=0;clearConnectionTimers();dataAttempt=0;window.linguaKeyManager?.clearSession?.();window.linguaKeyChecks?.clear();if(keepChat)window.linguaChat?.pause();else window.linguaChat?.clear();clearTimeout(invitationTimer);clearTimeout(callTimer);clearTimeout(recoveryTimer);send({type:'end'});authorized=connected=false;stopSessions(true);hostAudio?.close().catch(()=>{});hostAudio=null;const c=call,p=peer,d=channel;call=peer=channel=null;c?.close();d?.close();pendingConnections.forEach(c=>c.close());pendingConnections.clear();p?.destroy();local?.getTracks().forEach(t=>t.stop());remote?.getTracks().forEach(t=>t.stop());local=remote=null;secret=expectedGuest=null;peerPrefs={consent:false,language:'en'};
  $('local').srcObject=$('remote').srcObject=null;$('inviteLink').value='';$('linkBox').hidden=true;$('waiting').hidden=false;$('mic').textContent='Микрофон: вкл.';$('cam').textContent='Видео: вкл.';$('connection').textContent='○ Видео не подключено';$('aiStatus').textContent='Перевод выключен';$('invite').disabled=$('join').disabled=false;videoStatus('');showVideoWindow(false);status(message);
 }
-$('hangup').onclick=()=>{if(!guest&&authorized)resetHostRoom('Вы завершили разговор.');else end();};window.addEventListener('pagehide',()=>end());
+$('hangup').onclick=()=>{if(!guest&&authorized)resetHostRoom('Вы завершили разговор.');else{autoRejoins=0;end();}};window.addEventListener('pagehide',()=>end());
 async function startStream(stream,target,toGuest,generation){
  let source=null,node=null,provider=null,gate=null,closed=false;
  const entry={close(){if(closed)return;closed=true;provider?.close();gate?.clear();if(node){node.port.onmessage=null;node.disconnect();}source?.disconnect();}};sessions.push(entry);
