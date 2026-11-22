@@ -15,9 +15,11 @@ Object.assign(uiDictionary,{"Ключи на сервере": ["Keys on the serv
 // Automatic captions (2026-11-18).
 Object.assign(uiDictionary,{"Выключить субтитры": ["Turn off captions", "Tắt phụ đề"], "Организатор выключил субтитры. Видеозвонок продолжается.": ["The host turned captions off. The video call continues.", "Người tổ chức đã tắt phụ đề. Cuộc gọi video vẫn tiếp tục."], "Чат и титры хранятся только в памяти текущей сессии и очищаются при завершении. Ключи хранятся на сервере организатора или в приложении «Пароли». Для перевода текст отправляется выбранному провайдеру; во время видеозвонка голос обоих участников отправляется Google для субтитров. Для соединения используются PeerJS, STUN Google и TURN Cloudflare.": ["Chat and captions stay in session memory and clear when the conversation ends. Keys are kept on the host's server or in the Passwords app. Text goes to the chosen translation provider; during a video call both participants' voices are sent to Google for captions. The connection uses PeerJS, Google STUN and Cloudflare TURN.", "Chat và phụ đề chỉ ở trong bộ nhớ phiên và bị xóa khi kết thúc. Khóa được lưu trên máy chủ của người tổ chức hoặc trong ứng dụng Mật khẩu. Văn bản được gửi tới dịch vụ dịch đã chọn; trong cuộc gọi video, giọng nói của cả hai người được gửi tới Google để tạo phụ đề. Kết nối dùng PeerJS, STUN Google và TURN Cloudflare."]});
 // Video inside the chat, auto-rejoin (2026-11-19).
-Object.assign(uiDictionary,{"Ждём видео собеседника…": ["Waiting for your partner's video…", "Đang chờ video của người đối diện…"], "Собеседник включил камеру — включить видео": ["Your partner turned on the camera — turn on video", "Người đối diện đã bật camera — bật video"], "Субтитры в видеозвонке": ["Captions in video calls", "Phụ đề trong cuộc gọi video"], "Субтитры выключены.": ["Captions are off.", "Phụ đề đã tắt."], "Связь с собеседником прервалась. Переподключаемся…": ["The connection dropped. Reconnecting…", "Mất kết nối với người đối diện. Đang kết nối lại…"], "Переподключаемся…": ["Reconnecting…", "Đang kết nối lại…"]});
+Object.assign(uiDictionary,{"Ждём видео собеседника…": ["Waiting for your partner's video…", "Đang chờ video của người đối diện…"], "Здесь появится перевод вашей речи": ["Your own translated speech will appear here", "Bản dịch lờ nói của bạn sẽ hiện ở đây"], "Собеседник включил камеру — включить видео": ["Your partner turned on the camera — turn on video", "Người đối diện đã bật camera — bật video"], "Субтитры в видеозвонке": ["Captions in video calls", "Phụ đề trong cuộc gọi video"], "Субтитры выключены.": ["Captions are off.", "Phụ đề đã tắt."], "Связь с собеседником прервалась. Переподключаемся…": ["The connection dropped. Reconnecting…", "Mất kết nối với người đối diện. Đang kết nối lại…"], "Переподключаемся…": ["Reconnecting…", "Đang kết nối lại…"]});
 // Chat video tiles (2026-11-19b).
 Object.assign(uiDictionary,{"Видео собеседника — нажмите, чтобы открыть окно видеозвонка": ["Partner's video — tap to open the video call window", "Video của người đối diện — chạm để mở cửa sổ cuộc gọi video"]});
+// Camera switch control (2026-11-22).
+Object.assign(uiDictionary,{"Переключить камеру": ["Switch camera", "Đổi camera"]});
 let uiLang=guest?'vi':'ru';$('uiLanguage').value=uiLang;
 const uiText=(text)=>uiLang==='ru'?text:(uiDictionary[text]?.[uiLang==='en'?0:1]||text);
 const uiNodes=new WeakMap(),uiAttributes=new WeakMap();
@@ -26,9 +28,8 @@ function translateUI(){
  document.title={ru:'Lingua — ближе, чем слова',en:'Lingua — closer than words',vi:'Lingua — gần nhau hơn lời nói'}[uiLang];
  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
  for(let n;n=walker.nextNode();){
-  if(n.parentElement.closest('script,style,#uiLanguage,#original,#originalPrevious,#originalOldest,#subtitlePrevious,#subtitleOldest,#chatMessages'))continue;
+  if(n.parentElement.closest('script,style,#uiLanguage,#captionPeer,#captionSelf,#chatMessages'))continue;
   const previous=uiNodes.get(n);let raw=previous&&n.nodeValue===previous.rendered?previous.raw:n.nodeValue;
-  if(n.parentElement.closest('#subtitle')&&raw.trim()!=='Здесь появится перевод речи собеседника')continue;
   const key=raw.trim(),replacement=uiText(key);const rendered=raw.replace(key,replacement);
   uiNodes.set(n,{raw,rendered});if(n.nodeValue!==rendered)n.nodeValue=rendered;
  }
@@ -38,7 +39,7 @@ function translateUI(){
   uiAttributes.set(el,map);
  });
 }
-function setLanguage(value){uiLang=value;$('uiLanguage').value=value;$('language').value=value;updatePrefs();for(const [id,lang] of [['langRu','ru'],['langEn','en'],['langVi','vi']])$(id).setAttribute('aria-pressed',String(lang===value));translateUI();}
+function setLanguage(value){uiLang=value;$('uiLanguage').value=value;$('language').value=value;updatePrefs();for(const [id,lang] of [['langRu','ru'],['langEn','en'],['langVi','vi']])$(id).setAttribute('aria-pressed',String(lang===value));translateUI();window.dispatchEvent(new Event('lingua-ui-language'));}
 for(const [id,lang] of [['langRu','ru'],['langEn','en'],['langVi','vi']]){$(id).onclick=()=>setLanguage(lang);$(id).setAttribute('aria-pressed',String(lang===uiLang));}
 $('uiLanguage').onchange=()=>setLanguage($('uiLanguage').value);
 const uiObserver=new MutationObserver(()=>translateUI());

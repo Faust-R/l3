@@ -128,13 +128,24 @@ body.video-open{overflow:hidden}
 .self video,.self span{pointer-events:none}
 .self span{position:absolute;bottom:6px;left:8px;font-size:10px}
 .self:focus-visible{outline:2px solid #fff}
-.captions{position:absolute;bottom:14px;left:4%;right:4%;max-height:50%;overflow:auto;overflow-wrap:anywhere;text-align:center;background:#0c211de8;border-radius:12px;padding:10px 14px}
-.captions small{display:block;font-size:13px;font-weight:300;line-height:1.5;margin:0 0 6px;color:#d7dfda;white-space:pre-wrap}
-.captions small:empty{display:none}
-.captions div{font-size:17px;font-weight:700;line-height:1.5;white-space:pre-wrap}
-.captions .caption-row{padding:0 0 8px;margin:0 0 8px;border-bottom:1px solid #ffffff25}
-.captions #captionOldest{opacity:.6}
-.captions #captionPrevious{opacity:.8}
+/* Caption overlay: partner LEFT, own speech RIGHT on both phones.
+   Reserve almost the entire video height so four utterances per side are visible on iPhones.
+   Text is visually clamped, not removed from the in-memory transcript. */
+.captions{position:absolute;top:56px;bottom:9px;left:2.5%;right:2.5%;z-index:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:7px;align-items:end;pointer-events:none;overflow:hidden}
+.caption-col{width:100%;min-width:0;max-height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;overflow:hidden}
+.caption-row{flex:0 1 auto;min-height:0;overflow:hidden;background:rgba(10,26,22,.27);border-radius:8px;padding:5px 7px;overflow-wrap:anywhere;text-align:left;transition:opacity .2s linear}
+.caption-self .caption-row{text-align:right}
+.caption-row small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden;font-size:11px;font-weight:300;line-height:1.25;margin:0 0 2px;color:#e2e9e3;white-space:normal}
+.caption-row small:empty{display:none}
+.caption-row div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:14px;font-weight:650;line-height:1.24;white-space:normal}
+.caption-empty{align-self:flex-start;background:rgba(10,26,22,.20);border-radius:8px;padding:5px 7px;font-size:11px;font-weight:300;color:#d1dbd2}
+.caption-self .caption-empty{text-align:right;align-self:flex-end}
+/* Top-right control remains tappable even though captions let taps pass through. */
+.flip-camera{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));z-index:8;display:grid;place-items:center;width:44px;height:44px;padding:0;background:rgba(13,36,31,.64);border:1px solid rgba(255,255,255,.42);border-radius:12px;color:#fff;touch-action:manipulation}
+.flip-camera:hover{background:rgba(13,36,31,.82)}
+.flip-camera:disabled{opacity:.5}
+body.camera-rear .self video,body.camera-rear .mini-self video{transform:none}
+@media(max-height:600px){.captions{top:48px;bottom:5px}.caption-row{padding:3px 5px}.caption-col{gap:3px}.caption-row div{font-size:13px}.caption-row small{font-size:10px}}
 .video-panel{flex:none;padding:10px max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-bottom));background:#0d241f;display:grid;gap:8px}
 #videoStatus{margin:0;font-size:12px;text-align:center;color:#b9cbbf;min-height:16px}
 .ai-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
@@ -149,9 +160,9 @@ body.video-open{overflow:hidden}
 @media(min-width:760px){
  .stage-top{font-size:12px}
  .self{width:120px;height:90px}
- .captions{left:12%;right:12%;bottom:24px}
- .captions div{font-size:clamp(18px,2.2vw,28px)}
- .captions small{font-size:clamp(14px,1.5vw,20px)}
+ .captions{left:6%;right:6%;bottom:20px;column-gap:16px}
+ .caption-row div{font-size:clamp(15px,1.4vw,18px)}
+ .caption-row small{font-size:clamp(11px,1vw,13px)}
 }
 
 /* Small video tiles at the top of the chat (no captions). Tap opens the main video window. */

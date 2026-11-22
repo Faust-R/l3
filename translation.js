@@ -40,13 +40,26 @@ class GeminiSocket {
  this.socket.onmessage=async event=>{try{const raw=event.data instanceof Blob?await event.data.text():event.data;if(this.closed)return;const m=JSON.parse(raw);if(m.error){this.fail(m.error.code===429?'quota':'provider');return;}if(m.setupComplete){this.ready=true;clearTimeout(this.timer);this.onReady();}if(m.serverContent)this.content(m.serverContent);if(m.goAway)this.onEnding();}catch{this.fail('provider');}};
  this.socket.onerror=this.socket.onclose=()=>this.fail('connection');}
  fail(code){if(this.closed)return;this.close();this.onError(code);}
- audio(buffer){if(!this.ready||this.closed||this.socket.readyState!==1)return;if(this.socket.bufferedAmount>64000){this.fail('slow');return;}let binary='';for(const byte of new Uint8Array(buffer))binary+=String.fromCharCode(byte);this.socket.send(JSON.stringify({realtimeInput:{audio:{data:btoa(binary),mimeType:'audio/pcm;rate=16000'}}}));}
+ audio(buffer){if(!this.ready||this.closed||this.socket.readyState!==1)return;
+  // Backpressure: audio is lossy by nature — drop frames while the socket is congested instead of killing the session.
+  if(this.socket.bufferedAmount>96000)return;
+  const bytes=new Uint8Array(buffer);let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  this.socket.send(JSON.stringify({realtimeInput:{audio:{data:btoa(binary),mimeType:'audio/pcm;rate=16000'}}}));}
  endAudio(){if(this.ready&&!this.closed&&this.socket.readyState===1)this.socket.send(JSON.stringify({realtimeInput:{audioStreamEnd:true}}));}
  close(){if(this.closed)return;this.closed=true;this.ready=false;this.key='';this.text=this.original='';clearTimeout(this.timer);if(this.socket){this.socket.onmessage=this.socket.onerror=this.socket.onclose=null;this.socket.close();}}
 }
 class GeminiLiveTranslation extends GeminiSocket {
+ constructor(options){super(options);this.emitTimer=null;}
  setup(){return {model:'models/gemini-3.5-live-translate-preview',generationConfig:{responseModalities:['AUDIO'],inputAudioTranscription:{},outputAudioTranscription:{},translationConfig:{targetLanguageCode:this.target,echoTargetLanguage:true}}};}
- content(c){if(c.inputTranscription?.text)this.original=(this.original+c.inputTranscription.text).slice(-600);if(c.outputTranscription?.text)this.text=(this.text+c.outputTranscription.text).slice(-1000);if(this.text&&(c.inputTranscription?.text||c.outputTranscription?.text))this.onCaption(this.text,this.original,this.turn);if(c.turnComplete){this.turn++;this.text=this.original='';}}
+ // Transcription deltas arrive token by token; emit at most one interim caption per EMIT_MS to the DOM/data channel,
+ // and always flush the final text at turnComplete.
+ content(c){if(c.inputTranscription?.text)this.original=(this.original+c.inputTranscription.text).slice(-600);if(c.outputTranscription?.text)this.text=(this.text+c.outputTranscription.text).slice(-1000);
+  if(c.turnComplete){this.emitNow(true);this.turn++;this.text=this.original='';return;}
+  if(this.text&&(c.inputTranscription?.text||c.outputTranscription?.text))this.schedule();}
+ schedule(){if(this.emitTimer)return;this.emitTimer=setTimeout(()=>{this.emitTimer=null;if(this.text&&!this.closed)this.onCaption(this.text,this.original,this.turn,false);},250);}
+ emitNow(final){if(this.emitTimer){clearTimeout(this.emitTimer);this.emitTimer=null;}if(this.text&&!this.closed)this.onCaption(this.text,this.original,this.turn,final);}
+ close(){if(this.emitTimer){clearTimeout(this.emitTimer);this.emitTimer=null;}super.close();}
 }
 class GeminiTextTranslator {
  constructor(key,target){this.key=key;this.target=target;this.closed=false;this.controller=null;}

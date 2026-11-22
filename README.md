@@ -66,8 +66,25 @@ Connection revision: retain persistent room link; retry guest DataConnection up 
 - Tested in two Chromium instances with a mocked Gemini Live endpoint and server keys: two caption sessions start without any clicks, toggle off/on, restart after the video is turned off and on again.
 
 
+## Split bilingual captions and voice-pipeline tuning (2026-11-22)
+- Captions are now shown in two columns on every device: the partner's lines on the left, your own on the right. The host relays both directions over the data channel (`speaker:'peer'|'self'`); older messages without the flag default to the partner, so old and new builds interoperate.
+- Each column keeps the last 4 lines (was 3). Older lines fade (opacity 1 / .85 / .66 / .48), chips sit on a translucent background (`rgba(10,26,22,.42)`) so the video shows through, caption font is smaller (15px mobile, clamp up to 21px desktop), and the overlay no longer blocks taps on the video.
+- Voice request optimization: interim captions are coalesced (one update per 250ms per session, final always flushed at `turnComplete`) instead of sending every transcription token to the DOM/data channel; audio base64 is encoded in 8KB chunks instead of per-byte string concatenation; when the socket backs up, frames are dropped instead of failing the whole session ('slow' is kept only for the transcript-translator queue overflow).
+- The PCM worklet now decimates to 16 kHz by averaging the samples in each output period (cheap anti-alias filter) instead of plain decimation, which aliased high frequencies into the speech band.
+- JS syntax checked with `node --check`; caption layout/rotation/clear verified in headless Chromium. No real two-device or Gemini API test was run.
+
+
 ## Small video tiles in the chat (2026-11-19)
 - The main video window is unchanged (full screen, captions, microphone/video, «Чат», «Выключить видео», captions toggle), opened with the camera button next to the translation language.
 - New: a small camera button in the chat heading. It turns the video on/off and shows two small tiles (partner, you) at the top of the chat — no captions there; sound plays through the main video element, the tiles are muted. Tapping the tiles opens the main video window; «Чат» there returns to the chat with tiles. While the tiles are shown the chat fills the visible screen (follows `visualViewport`), so the input stays above the iPhone keyboard.
 - Kept from the previous version: guest auto-rejoin (up to 5 times, chat history kept on both sides), the «Код PeerJS: …» message clears after the server connection is restored.
 - Tested in two Chromium instances (iPhone-sized): video from the chat button with tiles on both sides, automatic captions running, tile → main window → «Чат», video off via the chat button, the classic main-window path, automatic rejoin.
+
+
+## Subtitle layout + camera switch patch (2026-11-22)
+
+- In the full video window: partner captions on the left, own captions on the right, independent histories of four utterances each. Oldest lines fade, with a smaller font and more transparent chips. Text is clamped visually to fit small portrait screens; no original transcript is discarded. The browser now reuses caption nodes during live updates.
+- Top-right video button switches between front/rear cameras using a new video track and RTCRtpSender.replaceTrack(), retaining the same PeerJS call, audio stream, and translation sessions. Includes camera-busy fallback for iOS and attempts to restore the previous camera on failure. Local preview mirroring is disabled on the rear camera.
+- Updated CSS and app.js references carry a version query to bypass stale browser caches when Vercel publishes this ZIP. Both participants should fully reload the page after deployment.
+- No changes to translation.js, pcm.js, PeerJS, key management, chat, TURN or server middleware.
+- Manual hardware check required on two devices (front/rear switching and captions during actual Gemini translation); these cannot be verified by static tests.

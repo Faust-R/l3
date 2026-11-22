@@ -9,6 +9,7 @@ async function shareInvitation(url){const data={title:'Lingua — видеозв
 if(guest)$('language').value='vi';
 let hostAudio=null;
 let local=null,remote=null,peer=null,channel=null,call=null,expectedGuest=null,secret=null,authorized=false,connected=false,epoch=0;
+let cameraFacing='user',cameraSwitching=false,cameraSwitchVersion=0;
 let peerPrefs={consent:false,language:'en'},translationEnabled=true,aiEpoch=0,sessions=[],pendingConnections=new Set(),invitationTimer,callTimer,captionTimer,recoveryTimer;
 let debugSeq=0;
 function debug(stage,detail=''){
@@ -232,12 +233,40 @@ function guestDataConnect(p){
  dataRetryTimer=setTimeout(()=>retry('negotiation-timeout'),DATA_NEGOTIATION_TIMEOUT);
 }
 
-let captionId=null;
-function clearCaption(){clearTimeout(captionTimer);captionId=null;$('subtitle').textContent='Здесь появится перевод речи собеседника';$('original').textContent='';for(const suffix of ['Previous','Oldest']){$('caption'+suffix).hidden=true;$('subtitle'+suffix).textContent=$('original'+suffix).textContent='';}}
-function showCaption(text,original='',id='legacy'){if(typeof text!=='string')return;
- if(captionId!==null&&id!==captionId){$('subtitleOldest').textContent=$('subtitlePrevious').textContent;$('originalOldest').textContent=$('originalPrevious').textContent;$('captionOldest').hidden=$('captionPrevious').hidden;$('subtitlePrevious').textContent=$('subtitle').textContent;$('originalPrevious').textContent=$('original').textContent;$('captionPrevious').hidden=false;}
- captionId=id;$('subtitle').textContent=text.slice(-1000);$('original').textContent=typeof original==='string'?original.slice(-600):'';
+// Captions: two independent histories of up to CAPTION_KEEP lines — the partner's on the left, yours on the right.
+// Older lines fade (see CAPTION_OPACITY, newest first). Both directions are shown on both devices.
+const CAPTION_KEEP=4;
+const CAPTION_OPACITY=[1,.85,.66,.48];
+const captionHistory={peer:[],self:[]};
+function clearCaption(){clearTimeout(captionTimer);captionHistory.peer.length=0;captionHistory.self.length=0;renderCaptions();}
+function captionPlaceholder(mine){try{return uiText(mine?'Здесь появится перевод вашей речи':'Здесь появится перевод речи собеседника');}catch{return mine?'Здесь появится перевод вашей речи':'Здесь появится перевод речи собеседника';}}
+function showCaption(text,original='',id='legacy',mine=false){if(typeof text!=='string')return;
+ const list=captionHistory[mine?'self':'peer'],last=list[list.length-1];
+ if(last&&last.id===id){last.text=text.slice(-1000);last.original=typeof original==='string'?original.slice(-600):'';}
+ else{list.push({id,text:text.slice(-1000),original:typeof original==='string'?original.slice(-600):''});if(list.length>CAPTION_KEEP)list.shift();}
+ renderCaptions();
 }
+function renderCaptions(){renderCaptionCol('captionPeer',captionHistory.peer,false);renderCaptionCol('captionSelf',captionHistory.self,true);}
+function renderCaptionCol(boxId,list,mine){
+ const box=$(boxId);if(!box)return;
+ // Reuse one DOM node per utterance: live 250-ms updates must not flicker or reset the history.
+ const existing=new Map([...box.querySelectorAll('.caption-row')].map(row=>[row.dataset.captionId,row]));
+ if(!list.length){box.replaceChildren();const empty=document.createElement('div');empty.className='caption-empty';empty.textContent=captionPlaceholder(mine);box.append(empty);return;}
+ const rows=list.map((item,index)=>{
+  const key=String(item.id),age=list.length-1-index;
+  let row=existing.get(key);
+  if(!row){row=document.createElement('div');row.className='caption-row';row.dataset.captionId=key;row.append(document.createElement('small'),document.createElement('div'));}
+  row.style.opacity=String(CAPTION_OPACITY[Math.min(age,CAPTION_OPACITY.length-1)]);
+  const small=row.firstElementChild,line=row.lastElementChild;
+  if(small.textContent!==item.original)small.textContent=item.original;
+  if(line.textContent!==item.text)line.textContent=item.text;
+  return row;
+ });
+ // Leave existing utterance nodes attached while live text changes; only insert/remove when a turn changes.
+ rows.forEach((row,i)=>{if(box.children[i]!==row)box.insertBefore(row,box.children[i]||null);});
+ while(box.children.length>rows.length)box.lastElementChild.remove();
+}
+window.addEventListener('lingua-ui-language',renderCaptions);
 
 async function prepareAudio(){if(!hostAudio)hostAudio=new AudioContext();await hostAudio.resume();}
 function renderRole(){
@@ -246,7 +275,66 @@ function renderRole(){
  else status('Нажмите «Пригласить» и отправьте ссылку собеседнику.');
 }
 renderRole();
-async function media(){if(local)return local;const e=epoch;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:{facingMode:'user',width:{ideal:1280}}});if(e!==epoch){stream.getTracks().forEach(t=>t.stop());throw Error('Подключение отменено');}local=stream;$('local').srcObject=stream;$('mic').disabled=$('cam').disabled=false;return stream;}
+async function media(){if(local)return local;const e=epoch;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:{facingMode:'user',width:{ideal:1280}}});if(e!==epoch){stream.getTracks().forEach(t=>t.stop());throw Error('Подключение отменено');}local=stream;cameraFacing='user';syncCameraMirror();$('local').srcObject=stream;$('mic').disabled=$('cam').disabled=false;return stream;}
+function syncCameraMirror(){document.body.classList.toggle('camera-rear',cameraFacing==='environment');}
+function refreshCameraPreviews(){for(const id of ['local','miniLocal']){const video=$(id);video.srcObject=null;video.srcObject=local;video.play().catch(()=>{});}}
+// Keep the same MediaStream (and audio track). PeerJS callers and the Gemini worklet retain it.
+// Only the outbound RTP video sender is replaced; no new call, ICE restart or audio reset.
+async function installCameraTrack(track,stream,oldTrack){
+ const currentCall=call;
+ const sender=currentCall?.peerConnection?.getSenders?.().find(s=>s.track?.kind==='video');
+ if(currentCall?.peerConnection&&!sender)throw Error('Видеодорожка недоступна.');
+ if(sender)await sender.replaceTrack(track);
+ // If PeerJS reconnected while replaceTrack was pending, update the new sender too.
+ if(call&&call!==currentCall){const nextSender=call.peerConnection?.getSenders?.().find(s=>s.track?.kind==='video');if(nextSender)await nextSender.replaceTrack(track);}
+ stream.removeTrack(oldTrack);stream.addTrack(track);
+ refreshCameraPreviews();
+}
+async function switchCamera(){
+ if(cameraSwitching||!videoOpen||!local)return;
+ const stream=local,oldTrack=stream.getVideoTracks()[0];if(!oldTrack)return;
+ const target=cameraFacing==='user'?'environment':'user',oldFacing=cameraFacing;
+ const callEpoch=epoch,version=++cameraSwitchVersion;
+ const active=()=>local===stream&&epoch===callEpoch&&videoOpen&&version===cameraSwitchVersion;
+ const constraints=facing=>({audio:false,video:{facingMode:{exact:facing},width:{ideal:1280}}});
+ cameraSwitching=true;updateVideoUI();videoStatus('Переключаем камеру…');
+ let nextTrack=null,releasedOld=false;
+ try{
+  try{nextTrack=(await navigator.mediaDevices.getUserMedia(constraints(target))).getVideoTracks()[0];}
+  catch(error){
+   // Some iPhones cannot open the second camera while the first one owns the sensor.
+   if(!['NotReadableError','AbortError'].includes(error?.name))throw error;
+   if(!active())return;
+   oldTrack.stop();releasedOld=true;
+   nextTrack=(await navigator.mediaDevices.getUserMedia(constraints(target))).getVideoTracks()[0];
+  }
+  if(!nextTrack)throw Error('Новая камера недоступна.');
+  if(!active())return;
+  nextTrack.enabled=oldTrack.enabled;
+  await installCameraTrack(nextTrack,stream,oldTrack);
+  if(!active())return;
+  oldTrack.stop();cameraFacing=target;syncCameraMirror();
+  videoStatus('Камера переключена.');
+  nextTrack=null; // now owned by local MediaStream
+ }catch(error){
+  if(nextTrack){nextTrack.stop();nextTrack=null;}
+  // On iOS we may have had to release the original camera. Reacquire it on failure.
+  if(releasedOld&&active()){
+   try{
+    const restored=(await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:oldFacing},width:{ideal:1280}}})).getVideoTracks()[0];
+    if(restored){restored.enabled=oldTrack.enabled;
+     if(active()){await installCameraTrack(restored,stream,oldTrack);cameraFacing=oldFacing;syncCameraMirror();}
+     else restored.stop();}
+   }catch(restoreError){debug('camera:restore-failed',restoreError?.name||'error');}
+  }
+  if(active())videoStatus(error?.name==='NotAllowedError'?'Разрешите использование камеры в браузере.':'Не удалось переключить камеру.');
+  debug('camera:switch-failed',error?.name||error?.message||'error');
+ }finally{
+  // A camera request can finish after leaving the video window; never leave an orphan track running.
+  if(nextTrack)nextTrack.stop();
+  if(version===cameraSwitchVersion){cameraSwitching=false;updateVideoUI();}
+ }
+}
 function action(id,fn){$(id).onclick=async()=>{const b=$(id);b.disabled=true;$('connectionError').textContent='';try{await fn();}catch(e){status(e.name==='NotAllowedError'?'Разрешите доступ к камере и микрофону в настройках браузера.':e.message||'Не удалось выполнить действие.');}finally{b.disabled=false;}};}
 function peerFailure(type){
  const messages={
@@ -348,7 +436,7 @@ function bindChannel(c){debug('data:authorized');channel=c;c.on('data',m=>{if(ch
  if(m.type==='prefs'&&validPrefs(m)){peerPrefs={language:m.language,consent:m.consent};if(!guest)restartAI();}
  if(m.type==='video-ready'){peerVideo=true;if(videoOpen){videoStatus('Собеседник включил камеру. Подключаем видео…');startVideoCall();}updateVideoUI();}
  if(m.type==='video-end'){peerVideo=false;if(call||connected)videoDropped('Собеседник выключил видео.');else if(videoOpen)videoStatus('Собеседник выключил видео.');if(!$('callWindow').classList.contains('open'))status('Собеседник выключил видео. Чат продолжается.');updateVideoUI();}
- if(guest&&m.type==='caption')showCaption(m.text,m.original,typeof m.id==='string'?m.id.slice(0,100):'legacy');
+ if(guest&&m.type==='caption')showCaption(m.text,m.original,typeof m.id==='string'?m.id.slice(0,100):'legacy',m.speaker==='self');
  if(guest&&m.type==='ai-status'&&typeof m.text==='string')$('aiStatus').textContent=m.text.slice(0,180);
  if(m.type==='clear')clearCaption();
  if(m.type==='end')dropPeer('Собеседник завершил разговор.');
@@ -368,6 +456,7 @@ function updateVideoUI(){
  // During a conversation the invite/join buttons are not needed.
  $('invite').hidden=guest||authorized;$('join').hidden=!guest||authorized;
  $('mic').disabled=$('cam').disabled=!local;
+ $('flipCamera').disabled=!videoOpen||!local||cameraSwitching;
  if(!shown)$('videoChat').classList.remove('unread');
  // Small tiles at the top of the chat mirror the same call (muted: the sound plays in the main video window).
  const cc=$('chatCamera');cc.classList.toggle('active',videoOpen);cc.classList.toggle('ringing',peerVideo&&!videoOpen&&authorized);cc.setAttribute('aria-pressed',String(videoOpen));
@@ -416,7 +505,7 @@ async function openVideo(showWindow=true){
 // Ends only the video: the chat stays open.
 function closeVideo(message='Видео выключено. Чат продолжается.'){
  if(videoOpen)send({type:'video-end'});
- videoOpen=false;clearTimeout(callTimer);clearTimeout(recoveryTimer);
+ videoOpen=false;cameraSwitchVersion++;cameraSwitching=false;cameraFacing='user';syncCameraMirror();clearTimeout(callTimer);clearTimeout(recoveryTimer);
  const c=call;call=null;connected=false;try{c?.close();}catch{}
  stopSessions(true);
  remote?.getTracks().forEach(t=>t.stop());local?.getTracks().forEach(t=>t.stop());remote=local=null;
@@ -425,6 +514,7 @@ function closeVideo(message='Видео выключено. Чат продол�
  showVideoWindow(false);status(message);updateVideoUI();
 }
 $('camera').onclick=()=>openVideo();
+$('flipCamera').onclick=()=>switchCamera();
 // Chat camera button: turns the video on (small tiles in the chat) or off. Tapping a tile opens the main video window.
 $('chatCamera').onclick=()=>{if(videoOpen)closeVideo();else openVideo(false);};
 $('chatVideo').onclick=()=>showVideoWindow(true);
@@ -509,7 +599,7 @@ function updatePrefs(){send({type:'prefs',...prefs()});if(!guest)restartAI();}
 $('language').onchange=()=>{if(guest)$('join').textContent=({vi:'Chấp nhận lời mời',en:'Accept invitation',ru:'Принять приглашение'})[$('language').value]||'Accept invitation';updatePrefs();};
 function stopSessions(clear=false){aiEpoch++;const old=sessions;sessions=[];old.forEach(s=>s.close());if(clear){clearCaption();send({type:'clear'});}updateCaptionToggle();}
 function end(message='Разговор завершён.',keepChat=false){
- epoch++;clearTimeout(rejoinTimer);rejoinTimer=null;videoOpen=peerVideo=false;videoRetries=0;clearConnectionTimers();dataAttempt=0;window.linguaKeyManager?.clearSession?.();window.linguaKeyChecks?.clear();if(keepChat)window.linguaChat?.pause();else window.linguaChat?.clear();clearTimeout(invitationTimer);clearTimeout(callTimer);clearTimeout(recoveryTimer);send({type:'end'});authorized=connected=false;stopSessions(true);hostAudio?.close().catch(()=>{});hostAudio=null;const c=call,p=peer,d=channel;call=peer=channel=null;c?.close();d?.close();pendingConnections.forEach(c=>c.close());pendingConnections.clear();p?.destroy();local?.getTracks().forEach(t=>t.stop());remote?.getTracks().forEach(t=>t.stop());local=remote=null;secret=expectedGuest=null;peerPrefs={consent:false,language:'en'};
+ epoch++;cameraSwitchVersion++;cameraSwitching=false;cameraFacing='user';syncCameraMirror();clearTimeout(rejoinTimer);rejoinTimer=null;videoOpen=peerVideo=false;videoRetries=0;clearConnectionTimers();dataAttempt=0;window.linguaKeyManager?.clearSession?.();window.linguaKeyChecks?.clear();if(keepChat)window.linguaChat?.pause();else window.linguaChat?.clear();clearTimeout(invitationTimer);clearTimeout(callTimer);clearTimeout(recoveryTimer);send({type:'end'});authorized=connected=false;stopSessions(true);hostAudio?.close().catch(()=>{});hostAudio=null;const c=call,p=peer,d=channel;call=peer=channel=null;c?.close();d?.close();pendingConnections.forEach(c=>c.close());pendingConnections.clear();p?.destroy();local?.getTracks().forEach(t=>t.stop());remote?.getTracks().forEach(t=>t.stop());local=remote=null;secret=expectedGuest=null;peerPrefs={consent:false,language:'en'};
  $('local').srcObject=$('remote').srcObject=null;$('inviteLink').value='';$('linkBox').hidden=true;$('waiting').hidden=false;$('mic').textContent='Микрофон: вкл.';$('cam').textContent='Видео: вкл.';$('connection').textContent='○ Видео не подключено';$('aiStatus').textContent='Перевод выключен';$('invite').disabled=$('join').disabled=false;videoStatus('');showVideoWindow(false);status(message);
 }
 $('hangup').onclick=()=>{if(!guest&&authorized)resetHostRoom('Вы завершили разговор.');else{autoRejoins=0;end();}};window.addEventListener('pagehide',()=>end());
@@ -519,7 +609,9 @@ async function startStream(stream,target,toGuest,generation){
  const failure=code=>{if(closed||generation!==aiEpoch)return;stopSessions();translationEnabled=false;aiStatus(code==='access'?'Неверный код доступа к ключам на сервере.':code==='not-configured'?'На сервере нет ключа Gemini.':code==='quota'?'Лимит Gemini исчерпан. Проверьте квоту и оплату.':code==='slow'?'Перевод не успевает за разговором. Проверьте сеть и включите перевод заново.':'Перевод остановлен. Проверьте ключ и доступ к выбранным моделям, затем включите перевод заново.');};
  try{
  const audio=hostAudio;if(!audio||audio.state!=='running')throw Error();await audio.audioWorklet.addModule('./pcm.js');if(closed||generation!==aiEpoch)return;
- provider=TranslationProviders.create($('provider').value||'gemini-live',{key:ServerAI.resolve($('credential').value,'gemini'),target,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · один ключ организатора');},onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+turn;if(toGuest)send({type:'caption',text,original,id});else showCaption(text,original,id);},onError:failure,onEnding(){aiStatus('Gemini скоро закроет сессию. Организатор сможет включить перевод повторно.');}});
+ provider=TranslationProviders.create($('provider').value||'gemini-live',{key:ServerAI.resolve($('credential').value,'gemini'),target,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · один ключ организатора');},onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+(toGuest?'mine':'peer')+':'+turn;
+  if(toGuest){showCaption(text,original,id,true);send({type:'caption',text,original,id,speaker:'peer'});}
+  else{showCaption(text,original,id,false);send({type:'caption',text,original,id,speaker:'self'});}},onError:failure,onEnding(){aiStatus('Gemini скоро закроет сессию. Организатор сможет включить перевод повторно.');}});
  gate=new SilenceGate({enabled:$('vad').checked,threshold:Number($('vadLevel').value)||.004,onAudio:buffer=>provider.audio(buffer),onEnd:()=>provider.endAudio()});
  source=audio.createMediaStreamSource(stream);node=new AudioWorkletNode(audio,'pcm');source.connect(node);node.connect(audio.destination);
  node.port.onmessage=e=>{if(!closed&&provider.ready&&generation===aiEpoch)gate.push(e.data);};provider.connect();
