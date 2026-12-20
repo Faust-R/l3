@@ -88,3 +88,12 @@ Connection revision: retain persistent room link; retry guest DataConnection up 
 - Updated CSS and app.js references carry a version query to bypass stale browser caches when Vercel publishes this ZIP. Both participants should fully reload the page after deployment.
 - No changes to translation.js, pcm.js, PeerJS, key management, chat, TURN or server middleware.
 - Manual hardware check required on two devices (front/rear switching and captions during actual Gemini translation); these cannot be verified by static tests.
+
+
+## Auto-expanding subtitle chips (2026-12-21)
+
+- In the full video call, the left/right caption chips now expand vertically to show the entire original phrase and translated text instead of clipping the original to 1 line and the translation to 2 lines.
+- Each side still holds up to four recent utterances; older ones remain progressively faded, and caption chips keep their translucent backgrounds.
+- If four unusually long utterances cannot fit in the video viewport, each column scrolls independently. The current utterance remains at the bottom as it updates, unless the viewer has scrolled upward to read a previous one.
+- Only `style.css`, `app.js`, and `index.html` are modified for this fix. Gemini, PeerJS, chat, video tracks, server routes, and existing camera-switch code remain unchanged.
+- All files are included for a direct GitHub replacement; use `Lingua_Subtitles_Camera_Fix_V1_2026-11-22.zip` as the rollback snapshot.

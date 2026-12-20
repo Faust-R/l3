@@ -249,6 +249,9 @@ function showCaption(text,original='',id='legacy',mine=false){if(typeof text!=='
 function renderCaptions(){renderCaptionCol('captionPeer',captionHistory.peer,false);renderCaptionCol('captionSelf',captionHistory.self,true);}
 function renderCaptionCol(boxId,list,mine){
  const box=$(boxId);if(!box)return;
+ // Let the viewer scroll back to older long captions; follow the latest speech only when
+ // the column was already at (or near) the bottom before the transcript changed.
+ const nearBottom=box.scrollHeight-box.clientHeight-box.scrollTop<30;
  // Reuse one DOM node per utterance: live 250-ms updates must not flicker or reset the history.
  const existing=new Map([...box.querySelectorAll('.caption-row')].map(row=>[row.dataset.captionId,row]));
  if(!list.length){box.replaceChildren();const empty=document.createElement('div');empty.className='caption-empty';empty.textContent=captionPlaceholder(mine);box.append(empty);return;}
@@ -265,6 +268,9 @@ function renderCaptionCol(boxId,list,mine){
  // Leave existing utterance nodes attached while live text changes; only insert/remove when a turn changes.
  rows.forEach((row,i)=>{if(box.children[i]!==row)box.insertBefore(row,box.children[i]||null);});
  while(box.children.length>rows.length)box.lastElementChild.remove();
+ // The browser measures chip heights after the new text is laid out. Scroll only when
+ // following live speech, never dragging a reader back to the bottom mid-scroll.
+ if(nearBottom){box.scrollTop=box.scrollHeight;requestAnimationFrame(()=>{if(box.isConnected)box.scrollTop=box.scrollHeight;});}
 }
 window.addEventListener('lingua-ui-language',renderCaptions);
 
