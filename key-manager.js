@@ -20,7 +20,7 @@
  if(access&&!guest){
   const messages={'no-code':'Введите код доступа, чтобы использовать ключи с сервера.',access:'Неверный код доступа.','access-not-configured':'На сервере не задан LINGUA_ACCESS_CODE.',offline:'Сервер недоступен.'};
   const show=s=>{
-   if(s.state==='ok'){out.dataset.state=s.gemini||s.deepseek?'ok':'error';out.textContent=s.gemini||s.deepseek?`На сервере: Gemini ${s.gemini?'✓':'—'} · DeepSeek ${s.deepseek?'✓':'—'}`:'Код верный, но на сервере нет ключей GEMINI_API_KEY / DEEPSEEK_API_KEY.';return;}
+   if(s.state==='ok'){out.dataset.state=s.gemini||s.deepseek||s.qwen?'ok':'error';out.textContent=s.gemini||s.deepseek||s.qwen?`На сервере: Gemini ${s.gemini?'✓':'—'} · DeepSeek ${s.deepseek?'✓':'—'} · Qwen ${s.qwen?'✓':'—'}`:'Код верный, но на сервере нет ключей GEMINI_API_KEY / DEEPSEEK_API_KEY / DASHSCOPE_API_KEY.';return;}
    out.dataset.state=s.state==='no-code'?'':'error';out.textContent=messages[s.state]||('Ошибка сервера: '+s.state);
   };
   const refresh=async()=>{out.textContent='Проверяем…';out.dataset.state='pending';show(await ServerAI.refresh());};

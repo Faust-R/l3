@@ -4,7 +4,7 @@
 // a translator created with ServerAI.key sends requests through /api/ai/* instead of using a key in the browser.
 const ServerAI={
  key:'@server',
- status:{gemini:false,deepseek:false,state:'unknown'},
+ status:{gemini:false,deepseek:false,qwen:false,state:'unknown'},
  code(){try{return localStorage.getItem('lingua.access.v1')||'';}catch{return '';}},
  setCode(value){try{if(value)localStorage.setItem('lingua.access.v1',value);else localStorage.removeItem('lingua.access.v1');}catch{}},
  async call(route,body,signal){
@@ -15,12 +15,12 @@ const ServerAI={
  },
  async refresh(){
   const code=this.code();
-  if(!code){this.status={gemini:false,deepseek:false,state:'no-code'};return this.status;}
+  if(!code){this.status={gemini:false,deepseek:false,qwen:false,state:'no-code'};return this.status;}
   try{
    const response=await fetch('/api/ai/status',{cache:'no-store',credentials:'same-origin',headers:{'x-lingua-access':code}});
    const data=await response.json().catch(()=>({}));
-   this.status=response.ok?{gemini:!!data.gemini,deepseek:!!data.deepseek,state:'ok'}:{gemini:false,deepseek:false,state:data.error||'http-'+response.status};
-  }catch{this.status={gemini:false,deepseek:false,state:'offline'};}
+   this.status=response.ok?{gemini:!!data.gemini,deepseek:!!data.deepseek,qwen:!!data.qwen,state:'ok'}:{gemini:false,deepseek:false,qwen:false,state:data.error||'http-'+response.status};
+  }catch{this.status={gemini:false,deepseek:false,qwen:false,state:'offline'};}
   return this.status;
  },
  // A key typed on the device wins; otherwise the server key is used when it is configured.
@@ -77,7 +77,95 @@ class GeminiTranscriptTranslation extends GeminiSocket {
  async drain(){if(this.busy||this.closed)return;this.busy=true;try{while(this.queue.length&&!this.closed){const original=this.queue.shift();const translated=await this.translator.translate(original);if(!this.closed)this.onCaption(translated,original,this.turn++);}}catch(e){if(!this.closed)this.fail(e.message==='quota'?'quota':'provider');}finally{this.busy=false;}}
  close(){super.close();this.queue=[];this.translator?.close();}
 }
-const TranslationProviders=Object.freeze({create(name,options){if(name==='gemini-text')return new GeminiTranscriptTranslation(options);if(name==='gemini-live')return new GeminiLiveTranslation(options);throw Error('Unsupported provider');}});
+// Qwen: speech recognition and Qwen-MT translation through the authorised same-origin server.
+// DASHSCOPE_API_KEY remains in Vercel. No permanent Qwen credential is sent to browsers.
+function qwenPcmToWav(chunks){
+ const size=chunks.reduce((total,x)=>total+x.byteLength,0);
+ const audio=new Uint8Array(44+size),view=new DataView(audio.buffer);
+ const write=(offset,str)=>{for(let i=0;i<str.length;i++)audio[offset+i]=str.charCodeAt(i);};
+ write(0,'RIFF');view.setUint32(4,36+size,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);
+ view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,16000,true);view.setUint32(28,32000,true);
+ view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,size,true);
+ let offset=44;for(const chunk of chunks){audio.set(new Uint8Array(chunk),offset);offset+=chunk.byteLength;}
+ let encoded='';for(let i=0;i<audio.length;i+=8192)encoded+=String.fromCharCode.apply(null,audio.subarray(i,i+8192));
+ return btoa(encoded);
+}
+class QwenSpeechBase {
+ constructor(options){Object.assign(this,options);this.ready=false;this.closed=false;this.turn=0;this.queue=[];this.busy=false;this.controller=null;}
+ addTranscription(value){
+  const original=String(value||'').trim().slice(0,8000);
+  if(!original||this.closed)return;
+  if(this.queue.length>=8){this.queue.shift();} // Drop old subtitles instead of stopping the video call.
+  this.queue.push(original);this.drain();
+ }
+ async drain(){if(this.busy||this.closed)return;this.busy=true;
+  try{while(this.queue.length&&!this.closed){const original=this.queue.shift();const controller=new AbortController();this.controller=controller;
+   try{const data=await ServerAI.call('qwen-mt',{text:original,target:this.target},controller.signal);
+    if(!this.closed&&typeof data.text==='string'&&data.text.trim())this.onCaption(data.text.trim(),original,this.turn++,true);
+   }catch(e){if(!this.closed){if(e.name==='AbortError')break;this.onError(e.message||'provider');break;}}
+   finally{if(this.controller===controller)this.controller=null;}
+  }}finally{this.busy=false;}}
+ close(){this.closed=true;this.ready=false;this.controller?.abort();this.queue.length=0;}
+}
+class QwenFlashTranslation extends QwenSpeechBase {
+ constructor(options){super(options);this.frames=[];this.bytes=0;this.jobs=[];this.transcribing=false;this.asrController=null;}
+ connect(){if(this.closed)return;this.ready=true;queueMicrotask(()=>{if(!this.closed)this.onReady();});}
+ audio(buffer){if(this.closed||!this.ready||!(buffer instanceof ArrayBuffer))return;
+  // PCM16 mono 16 kHz, VAD-delimited. Keep individual utterances bounded (max ~18 seconds).
+  if(buffer.byteLength<2||buffer.byteLength>8192)return;
+  this.frames.push(buffer);this.bytes+=buffer.byteLength;
+  if(this.bytes>=576000)this.endAudio();
+ }
+ endAudio(){if(this.closed||!this.frames.length)return;const frames=this.frames;const bytes=this.bytes;this.frames=[];this.bytes=0;
+  if(bytes<4800)return; // Ignore fragments shorter than 150 ms.
+  if(this.jobs.length>=6)this.jobs.shift();this.jobs.push(frames);this.transcribe();
+ }
+ async transcribe(){if(this.transcribing||this.closed)return;this.transcribing=true;
+  try{while(this.jobs.length&&!this.closed){const frames=this.jobs.shift(),controller=new AbortController();this.asrController=controller;
+   try{const data=await ServerAI.call('qwen-asr',{audio:qwenPcmToWav(frames),language:this.sourceLanguage||''},controller.signal);
+    if(!this.closed&&data.text)this.addTranscription(data.text);
+   }catch(e){if(!this.closed){this.onError(e.message||'provider');break;}}
+   finally{if(this.asrController===controller)this.asrController=null;}
+  }}finally{this.transcribing=false;}}
+ close(){super.close();this.frames.length=0;this.jobs.length=0;this.asrController?.abort();}
+}
+class QwenRealtimeTranslation extends QwenSpeechBase {
+ constructor(options){super(options);this.socket=null;this.fallback=null;this.timeout=null;this.started=false;}
+ connect(){if(this.closed)return;
+  if(!ServerAI.code()){this.onError('access');return;}
+  const protocol=location.protocol==='https:'?'wss:':'ws:';
+  try{this.socket=new WebSocket(protocol+'//'+location.host+'/api/qwen-live');this.socket.binaryType='arraybuffer';}
+  catch{this.useHttpFallback();return;}
+  this.timeout=setTimeout(()=>this.useHttpFallback(),14000);
+  this.socket.onopen=()=>{if(!this.closed)this.socket.send(JSON.stringify({type:'auth',code:ServerAI.code(),language:this.sourceLanguage||''}));};
+  this.socket.onmessage=e=>{if(this.closed)return;let m;try{m=JSON.parse(e.data);}catch{return;}
+   if(m.type==='ready'){clearTimeout(this.timeout);this.timeout=null;this.ready=true;this.started=true;this.onReady();}
+   if(m.type==='transcript'&&typeof m.text==='string')this.addTranscription(m.text);
+   if(m.type==='error'){
+    // Incorrect access / missing key are not recoverable by changing the transport.
+    if(['access','not-configured','auth','balance'].includes(m.code)){this.onError(m.code);this.close();}
+    else this.useHttpFallback();
+   }
+  };
+  this.socket.onerror=()=>this.useHttpFallback();this.socket.onclose=()=>this.useHttpFallback();
+ }
+ useHttpFallback(){if(this.closed||this.fallback)return;
+  clearTimeout(this.timeout);this.timeout=null;
+  if(this.socket){this.socket.onopen=this.socket.onmessage=this.socket.onerror=this.socket.onclose=null;try{this.socket.close();}catch{}this.socket=null;}
+  const fallback=new QwenFlashTranslation({...this,onReady:()=>{this.ready=true;if(!this.started){this.started=true;this.onReady();}}});
+  fallback.turn=this.turn+100000;this.fallback=fallback;fallback.connect();
+ }
+ audio(buffer){if(this.closed)return;if(this.fallback){this.fallback.audio(buffer);return;}
+  if(!this.ready||this.socket?.readyState!==WebSocket.OPEN)return;
+  if(this.socket.bufferedAmount>128000)return; // Do not queue stale speech indefinitely.
+  try{this.socket.send(buffer);}catch{this.useHttpFallback();}
+ }
+ endAudio(){this.fallback?.endAudio();} // Upstream realtime uses its own 400-ms VAD.
+ close(){if(this.closed)return;super.close();clearTimeout(this.timeout);this.fallback?.close();
+  if(this.socket){this.socket.onopen=this.socket.onmessage=this.socket.onerror=this.socket.onclose=null;try{this.socket.close();}catch{}this.socket=null;}
+ }
+}
+const TranslationProviders=Object.freeze({create(name,options){if(name==='gemini-text')return new GeminiTranscriptTranslation(options);if(name==='gemini-live')return new GeminiLiveTranslation(options);if(name==='qwen-flash')return new QwenFlashTranslation(options);if(name==='qwen-realtime')return new QwenRealtimeTranslation(options);throw Error('Unsupported provider');}});
 // Bounded in-memory preroll; 100ms frames. Silence gates only the AI copy, never the call.
 class SilenceGate {
  constructor({enabled=true,threshold=.004,onAudio,onEnd}){Object.assign(this,{enabled,threshold,onAudio,onEnd});this.active=false;this.quiet=0;this.pre=[];}

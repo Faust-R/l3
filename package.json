@@ -1,5 +1,6 @@
 {
   "name": "lingua",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {"ws": "^8.18.3"}
 }

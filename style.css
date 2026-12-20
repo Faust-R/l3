@@ -196,3 +196,8 @@ body.call-mode #chatForm{display:flex;gap:8px;align-items:flex-end;margin-top:8p
 body.call-mode #chatInput{flex:1;min-height:44px;max-height:96px}
 body.call-mode #chatSend{width:auto;margin:0;min-height:44px}
 @media(min-width:760px){body.call-mode .text-chat{max-width:880px;margin:0 auto}}
+
+/* Qwen settings use a server-side key and therefore need no password form. */
+.qwen-key-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.qwen-key-box[hidden]{display:none}
+.qwen-key-box .hint{flex:1 1 190px}
