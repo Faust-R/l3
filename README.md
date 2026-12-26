@@ -99,19 +99,23 @@ Connection revision: retain persistent room link; retry guest DataConnection up 
 - All files are included for a direct GitHub replacement; use `Lingua_Subtitles_Camera_Fix_V1_2026-11-22.zip` as the rollback snapshot.
 
 
-## Qwen ASR / MT для Lingua L3 — патч 2026-12-21 (поверх V2 субтитров)
+## Lingua L3 Soniox V1 — 2026-12-26
 
-Добавлены **два независимых режима титров**, соответствующие вариантам Lingua L4:
+Full archive based on **Lingua_Captions_AutoExpand_V2_2026-12-21.zip**. Qwen experimental integration from V3 is **not included**. This patch is a separate choice for Soniox real-time transcription and translation. Existing Gemini modes, camera switching, captions and chat unchanged.
 
-- **Qwen3 ASR Flash + MT Flash** — распознавание коротких речевых фрагментов через HTTP. VAD режет аудио на реплики, формирует WAV 16 kHz/mono/PCM16. Серверный маршрут `/api/ai/qwen-asr` обращается к `qwen3-asr-flash`; `/api/ai/qwen-mt` переводит на русский, английский или вьетнамский через `qwen-mt-flash`. Оригинал и перевод показываются в прежних двух колонках.
-- **Qwen3 ASR Flash Realtime + MT Flash** — аудиофрагменты PCM передаются по защищённому WebSocket `/api/qwen-live` (новая Vercel Node.js Function), оттуда на Qwen-ASR-Realtime. Финальные транскрипции переводятся MT Flash, а субтитры идут через прежний PeerJS data-канал. При недоступности WebSocket используется HTTP-схема ASR Flash.
+### Install using existing Faust-R/l3 + existing Vercel project
+1. Save the previous L3 ZIP as rollback; unpack this ZIP and upload all `Lingua/` contents to repository root, replacing matching files. No `api/` directory, no new Vercel project. **If the earlier Qwen V3 has already been uploaded, delete the obsolete `api/qwen-live.js` file from GitHub**, since uploading a ZIP does not delete old files.
+2. `SONIOX_API_KEY` is a server-side **Production** variable already configured. Keep `LINGUA_ACCESS_CODE` unchanged. The production deployment must be rebuilt from the new commit.
+3. Refresh the application, enter the existing code under *Keys on server*; status should show `Soniox ✓`.
+4. Under *Captions* choose **Soniox Realtime v6**, select the Soniox data region where the key was issued (`us`, `eu`, `jp`, `in`), click *Проверить Soniox*. This tests the issuance of a one-use temporary STT key, **not a real speech stream**. For actual verification, use a video call with a native Vietnamese speaker.
+5. Check original + translation captions, 4 lines per side, camera switching and chat. If errors occur, try the correct project region first, then inspect Vercel runtime logs; do not share the secret API key.
 
-**Установка.** Распакуйте полный ZIP и загрузите содержимое `Lingua/` в корень `Faust-R/l3` с сохранением каталога `api/`. В проекте L3 на Vercel добавьте только секрет `DASHSCOPE_API_KEY` (API Key Alibaba Cloud Model Studio Singapore), окружение Production. Имеющийся `LINGUA_ACCESS_CODE` не меняйте. Для выделенного домена Alibaba Cloud можно дополнительно задать `DASHSCOPE_WORKSPACE_ID` (не обязательно; без него используется работающий legacy-адрес Singapore `dashscope-intl.aliyuncs.com`). Сохраните изменения и дождитесь нового Production Deploy, затем закройте и повторно откройте приложение на обоих устройствах.
+### Architecture
+- `middleware.js`: POST `/api/ai/soniox-token` and `/api/ai/soniox-check`, both require `x-lingua-access`. Permanent `SONIOX_API_KEY` never enters browser code. Temporary token expires after 90 seconds if unused, single-use, and one speech session is capped at 1 hour.
+- `translation.js`: Soniox WebSocket `stt-rt-v6` receives PCM16 mono 16 kHz directly from host browser. Soniox returns original + translated tokens; captions update progressively, finalized on Soniox `<end>`/`<fin>` boundaries. This mode uses **Soniox translation**, not Gemini/DeepSeek. The organizer streams both participant tracks separately and relays captions through existing PeerJS data channel.
+- `index.html`: WebSocket allowed for US/EU/Japan/India Soniox endpoints. Settings permit regional selection without adding more Vercel variables.
+- No Soniox permanent credential is exposed in the URL or browser. The temporary credential is sent as the WebSocket subprotocol per official Soniox docs.
 
-В **Настройки → Титры** выберите Qwen Flash или Qwen Realtime. Кнопка **Проверить Qwen** отправляет короткий тест *только Qwen MT Flash* и проверяет ключ/перевод; работу ASR и WebSocket следует проверять в реальном звонке (RU↔VI). Кнопка **Получить ключ Qwen** открывает консоль Alibaba. Код доступа вводится в прежнем блоке «Ключи на сервере». Никакой API-ключ в исходники, localStorage и приглашение гостю не добавляется.
+Known limits: neither real Soniox API nor iOS live call tested in the offline test environment. Soniox charges usage separately. The *Check Soniox* button can confirm short-lived token creation only, not STT/translation quality. When using Soniox, the source audio is processed by Soniox, not Google. Existing chat translation remains whichever chat provider is selected.
 
-Новые файлы: `api/qwen-live.js`, зависимость `ws` в `package.json`. Изменены `translation.js`, `middleware.js`, `app.js`, `index.html`, `controls.js`, `key-manager.js`, `style.css`, `README.md`. `vercel.json`, `pcm.js`, PeerJS, чат, двухколоночные расширяемые субтитры, переключение камер и Cloudflare TURN **не изменены**. Прежние режимы Gemini сохранены.
-
-**Тестирование:** синтаксис всех JS проверен через Node. Локальные имитации server routes, аудиокодирования WAV, ASR→MT, Qwen Realtime, доступа по коду и перехода Realtime→Flash прошли. Реального ключа Qwen здесь нет; вызовы Alibaba и WebSocket на Vercel, соединение двух физических устройств требуют ручного теста. Realtime работает при поддержке Vercel WebSocket Functions и Fluid Compute; иначе приложение автоматически переходит на HTTP Flash.
-
-Документация: https://help.aliyun.com/en/model-studio/qwen-asr-api-reference ; https://help.aliyun.com/en/model-studio/qwen-asr-realtime-interaction-process ; https://help.aliyun.com/en/model-studio/machine-translation ; https://vercel.com/docs/functions/websockets
+Documentation: https://docs.soniox.com/api-reference/stt/websocket-api ; https://docs.soniox.com/api-reference/auth/create_temporary_api_key ; https://docs.soniox.com/data-residency

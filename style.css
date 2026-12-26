@@ -197,7 +197,9 @@ body.call-mode #chatInput{flex:1;min-height:44px;max-height:96px}
 body.call-mode #chatSend{width:auto;margin:0;min-height:44px}
 @media(min-width:760px){body.call-mode .text-chat{max-width:880px;margin:0 auto}}
 
-/* Qwen settings use a server-side key and therefore need no password form. */
-.qwen-key-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
-.qwen-key-box[hidden]{display:none}
-.qwen-key-box .hint{flex:1 1 190px}
+/* Soniox experimental mode (host settings, mobile friendly). */
+#sonioxSettings{padding:9px 0 11px}
+#sonioxSettings .soniox-region{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 10px}
+#sonioxSettings #sonioxRegion{width:auto;min-width:145px;max-width:100%;flex:1}
+#sonioxSettings #checkSoniox{margin:0 10px 0 0}
+#sonioxSettings #sonioxKeyStatus{display:inline-block}

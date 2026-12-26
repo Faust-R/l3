@@ -612,23 +612,20 @@ $('hangup').onclick=()=>{if(!guest&&authorized)resetHostRoom('Вы заверш�
 async function startStream(stream,target,toGuest,generation){
  let source=null,node=null,provider=null,gate=null,closed=false;
  const entry={close(){if(closed)return;closed=true;provider?.close();gate?.clear();if(node){node.port.onmessage=null;node.disconnect();}source?.disconnect();}};sessions.push(entry);
- const failure=code=>{if(closed||generation!==aiEpoch)return;stopSessions();translationEnabled=false;const isQwen=$('provider').value.startsWith('qwen-');aiStatus(code==='access'?'Неверный код доступа к ключам на сервере.':code==='not-configured'?('На сервере нет ключа '+(isQwen?'Qwen (DASHSCOPE_API_KEY).':'Gemini.') ):code==='quota'?'Лимит выбранной модели исчерпан. Проверьте квоту и оплату.':code==='slow'?'Перевод не успевает за разговором. Проверьте сеть.':'Перевод остановлен. Проверьте доступ к выбранному провайдеру.');};
+ const failure=code=>{if(closed||generation!==aiEpoch)return;stopSessions();translationEnabled=false;aiStatus(code==='access'?'Неверный код доступа к ключам на сервере.':code==='not-configured'?'На сервере нет ключа выбранного сервиса.':code==='quota'?'Лимит распознавания исчерпан. Проверьте квоту и оплату.':code==='slow'?'Перевод не успевает за разговором. Проверьте сеть и включите перевод заново.':'Перевод остановлен. Проверьте ключ и доступ к выбранным моделям, затем включите перевод заново.');};
  try{
  const audio=hostAudio;if(!audio||audio.state!=='running')throw Error();await audio.audioWorklet.addModule('./pcm.js');if(closed||generation!==aiEpoch)return;
- const qwen=$('provider').value.startsWith('qwen-');
- provider=TranslationProviders.create($('provider').value||'gemini-live',{key:qwen?ServerAI.resolve('', 'qwen'):ServerAI.resolve($('credential').value,'gemini'),sourceLanguage:toGuest?$('language').value:peerPrefs.language,target,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · один ключ организатора');},onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+(toGuest?'mine':'peer')+':'+turn;
+ provider=TranslationProviders.create($('provider').value||'gemini-live',{key:ServerAI.resolve($('credential').value,'gemini'),target,sourceLanguage:toGuest?$('language').value:peerPrefs.language,region:$('sonioxRegion').value,vadEnabled:$('vad').checked,onReady(){if(closed)return;entry.ready=true;if(sessions.length&&sessions.every(s=>s.ready))aiStatus('● Перевод включён · '+($('provider').value==='soniox'?'Soniox Realtime':'Gemini')); },onCaption(text,original,turn=0){if(closed||generation!==aiEpoch)return;const id=generation+':'+(toGuest?'mine':'peer')+':'+turn;
   if(toGuest){showCaption(text,original,id,true);send({type:'caption',text,original,id,speaker:'peer'});}
   else{showCaption(text,original,id,false);send({type:'caption',text,original,id,speaker:'self'});}},onError:failure,onEnding(){aiStatus('Gemini скоро закроет сессию. Организатор сможет включить перевод повторно.');}});
- gate=new SilenceGate({enabled:$('provider').value.startsWith('qwen-')||$('vad').checked,threshold:Number($('vadLevel').value)||.004,onAudio:buffer=>provider.audio(buffer),onEnd:()=>provider.endAudio()});
+ gate=new SilenceGate({enabled:$('vad').checked,threshold:Number($('vadLevel').value)||.004,onAudio:buffer=>provider.audio(buffer),onEnd:()=>provider.endAudio()});
  source=audio.createMediaStreamSource(stream);node=new AudioWorkletNode(audio,'pcm');source.connect(node);node.connect(audio.destination);
  node.port.onmessage=e=>{if(!closed&&provider.ready&&generation===aiEpoch)gate.push(e.data);};provider.connect();
  }catch{failure('provider');}
 }
 async function restartAI(){
  if(guest)return;stopSessions();if(!translationEnabled||!connected)return;
- const qwen=$('provider').value.startsWith('qwen-');
- if(qwen&&!ServerAI.resolve('', 'qwen')){aiStatus('Для Qwen задайте DASHSCOPE_API_KEY на Vercel и сохраните код доступа.');return;}
- if(!qwen&&!ServerAI.resolve($('credential').value,'gemini')){aiStatus('Организатору нужен ключ Gemini: на сервере или в настройках.');return;}
+ if($('provider').value==='soniox'?!ServerAI.code():!ServerAI.resolve($('credential').value,'gemini')){aiStatus($('provider').value==='soniox'?'Нужен SONIOX_API_KEY на Vercel и сохранённый код доступа.':'Организатору нужен ключ Gemini: на сервере или в настройках.');return;}
  const generation=aiEpoch;const jobs=[{stream:remote,language:$('language').value,toGuest:false},{stream:local,language:peerPrefs.language,toGuest:true}].filter(j=>j.stream);
  if(!jobs.length)return;
  aiStatus('Подключаем перевод '+jobs.length+' направлений…');await Promise.all(jobs.map(j=>startStream(j.stream,j.language,j.toGuest,generation)));
@@ -637,4 +634,4 @@ async function restartAI(){
 function updateCaptionToggle(){const b=$('stopAI');b.textContent=translationEnabled?'Выключить субтитры':'Включить субтитры';b.disabled=!connected;}
 $('stopAI').onclick=async()=>{if(translationEnabled){translationEnabled=false;stopSessions(true);aiStatus('Организатор выключил субтитры. Видеозвонок продолжается.');}else{await prepareAudio().catch(()=>{});translationEnabled=true;await restartAI();}updateCaptionToggle();};
 
-for(const id of ['provider','vad','vadLevel'])$(id).onchange=()=>{if(!guest)restartAI();};
+for(const id of ['provider','vad','vadLevel','sonioxRegion'])$(id).onchange=()=>{if(!guest)restartAI();};

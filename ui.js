@@ -64,3 +64,13 @@ function bindFullscreen(panelId,buttonId,iconId,openLabel,closeLabel){
 bindFullscreen('chatWindow','chatFullscreen','chatFullscreenIcon','Развернуть чат','Свернуть чат');
 document.addEventListener('fullscreenchange',()=>fullscreenPanels.forEach(p=>p.update()));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')fullscreenPanels.forEach(p=>p.collapse());});
+
+// Soniox UI additions (RU / EN / VI). Existing localizations are untouched.
+Object.assign(uiDictionary,{
+ "Регион Soniox":["Soniox region","Khu vực Soniox"],
+ "Проверить Soniox":["Check Soniox","Kiểm tra Soniox"],
+ "Не отправлять тишину в распознавание":["Do not send silence for recognition","Không gửi âm thanh im lặng để nhận dạng"],
+ "Soniox обрабатывает распознавание и перевод речи в реальном времени. Основной ключ SONIOX_API_KEY остаётся в Vercel.":["Soniox performs live transcription and translation. The SONIOX_API_KEY stays on Vercel.","Soniox nhận dạng và dịch giọng nói trực tiếp. SONIOX_API_KEY vẫn nằm trên Vercel."],
+ "Временный ключ Soniox получен ✓. Распознавание проверьте во время звонка.":["Temporary Soniox key issued ✓. Test recognition during a call.","Đã nhận khóa Soniox tạm thời ✓. Kiểm tra nhận dạng trong cuộc gọi."],
+ "Чат и титры хранятся только в памяти текущей сессии и очищаются при завершении. Ключи хранятся на сервере организатора или в приложении «Пароли». Для перевода текст отправляется выбранному провайдеру; во время видеозвонка голос обоих участников отправляется выбранному сервису (Google либо Soniox) для субтитров. Для соединения используются PeerJS, STUN Google и TURN Cloudflare.":["Chat and captions stay in session memory and clear when the call ends. Keys stay on the host server or in Passwords. Text is sent to the chosen translation provider; during video calls both voices go to the selected captions service (Google or Soniox). PeerJS, Google STUN and Cloudflare TURN are used for connectivity.","Chat và phụ đề chỉ lưu trong bộ nhớ của phiên hiện tại và được xóa sau cuộc gọi. Khóa nằm trên máy chủ hoặc ứng dụng Mật khẩu. Văn bản được gửi tới dịch vụ dịch đã chọn; trong cuộc gọi video, giọng nói của hai bên được gửi tới Google hoặc Soniox để tạo phụ đề. Kết nối dùng PeerJS, Google STUN và Cloudflare TURN."]
+});
